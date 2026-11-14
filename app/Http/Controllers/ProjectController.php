@@ -1,0 +1,94 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Actions\DeleteProject;
+use App\Http\Requests\Projects\StoreProjectRequest;
+use App\Http\Requests\Projects\UpdateProjectRequest;
+use App\Models\Project;
+use App\Models\User;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class ProjectController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        Gate::authorize('viewAny', Project::class);
+        $request->validate(['page' => ['sometimes', 'integer', 'min:1']]);
+        $projects = Project::query()->ownedBy($request->user())
+            ->select(['id', 'title', 'status', 'created_at', 'updated_at'])
+            ->withCount('documents')->orderByDesc('created_at')->orderByDesc('id')->paginate(15);
+
+        return Inertia::render('projects/Index', [
+            'projects' => $projects,
+            'canCreate' => $request->user()->can('create', Project::class),
+        ]);
+    }
+
+    public function create(): Response
+    {
+        Gate::authorize('create', Project::class);
+
+        return Inertia::render('projects/Create');
+    }
+
+    public function store(StoreProjectRequest $request): RedirectResponse
+    {
+        $project = DB::transaction(function () use ($request): Project {
+            $user = User::query()->whereKey($request->user()->getKey())->lockForUpdate()->firstOrFail();
+            Gate::forUser($user)->authorize('create', Project::class);
+
+            return $user->projects()->create($request->safe()->only(['title', 'research_topic']));
+        });
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Proyecto creado.']);
+
+        return to_route('projects.show', $project);
+    }
+
+    public function show(Request $request, Project $project): Response
+    {
+        Gate::authorize('view', $project);
+        $project->loadCount('documents');
+
+        return Inertia::render('projects/Show', [
+            'project' => $project->only(['id', 'title', 'research_topic', 'status', 'created_at', 'updated_at', 'documents_count']),
+            'canUpdate' => $request->user()->can('update', $project),
+            'canDelete' => $request->user()->can('delete', $project),
+        ]);
+    }
+
+    public function edit(Project $project): Response
+    {
+        Gate::authorize('update', $project);
+
+        return Inertia::render('projects/Edit', [
+            'project' => $project->only(['id', 'title', 'research_topic']),
+        ]);
+    }
+
+    public function update(UpdateProjectRequest $request, Project $project): RedirectResponse
+    {
+        DB::transaction(function () use ($request, $project): void {
+            $lockedProject = Project::query()->whereKey($project->getKey())->lockForUpdate()->firstOrFail();
+            Gate::authorize('update', $lockedProject);
+            $lockedProject->fill($request->safe()->only(['title', 'research_topic']))->save();
+        });
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Proyecto actualizado.']);
+
+        return to_route('projects.show', $project);
+    }
+
+    public function destroy(Request $request, Project $project, DeleteProject $deleteProject): RedirectResponse
+    {
+        Gate::authorize('delete', $project);
+        $deleteProject->handle($request->user(), $project);
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Proyecto eliminado.']);
+
+        return to_route('projects.index');
+    }
+}

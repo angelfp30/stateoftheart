@@ -15,9 +15,11 @@ import {
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { dashboard } from '@/routes';
+import { index as projectsIndex } from '@/routes/projects';
 import type { NavItem } from '@/types';
 
 const mainNavItems: NavItem[] = [
+    { title: 'Proyectos', href: projectsIndex(), icon: FolderGit2 },
     {
         title: 'Dashboard',
         href: dashboard(),

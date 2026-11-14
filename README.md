@@ -39,4 +39,4 @@ php artisan test
 
 Las pruebas usan exclusivamente PostgreSQL en `stateoftheart_testing`, con credenciales privadas en `.env.testing` y verificación de la identidad real antes de operaciones destructivas. Consulta `docs/F1_2.md` y la plantilla sin secretos `tests/testing.env.example`. La base de pruebas puede vaciarse durante la suite; la conexión de desarrollo permanece separada.
 
-F0 y F1.1 están aprobadas. F1.2 incorpora estructuras y autorización, pendiente de validación del responsable. No hay CRUD visual de proyectos, carga de PDF ni integración con Gemini. No crear commits ni comenzar F1.3 sin aprobación.
+F0, F1.1, F1.2 y F1.3 están aprobadas. F1.3 incorpora el CRUD de proyectos y el tema opcional; consulta docs/F1_3.md. No hay carga de PDF ni integración con Gemini. No crear commits ni comenzar F1.4 sin aprobación.
