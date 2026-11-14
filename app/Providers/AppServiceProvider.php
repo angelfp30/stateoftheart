@@ -2,9 +2,14 @@
 
 namespace App\Providers;
 
+use App\Support\TestingDatabaseGuard;
 use Carbon\CarbonImmutable;
+use Illuminate\Console\Events\CommandStarting;
+use Illuminate\Contracts\Console\Kernel as ConsoleKernel;
+use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 
@@ -24,6 +29,27 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+
+        if ($this->app->environment('testing')) {
+            $application = $this->app;
+            if (! $application instanceof Application) {
+                throw new \RuntimeException('Testing requires a Laravel application.');
+            }
+            TestingDatabaseGuard::assertSafe($application);
+            $kernel = $application->make(ConsoleKernel::class);
+            // Laravel disables these events in testing by default. The guard
+            // must also protect programmatic Artisan calls and --database.
+            $kernel->rerouteSymfonyCommandEvents();
+            Event::listen(CommandStarting::class, function (CommandStarting $event) use ($application): void {
+                if (str_starts_with($event->command, 'migrate') || in_array($event->command, ['db:wipe', 'db:seed'], true)) {
+                    $connection = $event->input->getOptions()['database'] ?? null;
+                    if ($connection !== null && ! is_string($connection)) {
+                        throw new \RuntimeException('Only the authorized testing connection is allowed.');
+                    }
+                    TestingDatabaseGuard::assertSafe($application, $connection);
+                }
+            });
+        }
     }
 
     /**

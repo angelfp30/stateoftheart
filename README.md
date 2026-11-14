@@ -37,6 +37,6 @@ php vendor/bin/phpstan analyse --no-progress
 php artisan test
 ```
 
-Las pruebas existentes usan SQLite en memoria según `phpunit.xml`; no demuestran por sí solas el funcionamiento de PostgreSQL. La conexión local se comprueba mediante las migraciones de Laravel.
+Las pruebas usan exclusivamente PostgreSQL en `stateoftheart_testing`, con credenciales privadas en `.env.testing` y verificación de la identidad real antes de operaciones destructivas. Consulta `docs/F1_2.md` y la plantilla sin secretos `tests/testing.env.example`. La base de pruebas puede vaciarse durante la suite; la conexión de desarrollo permanece separada.
 
-El alcance actual es F0. No se han implementado proyectos, PDF ni integración con Gemini. No crear commits ni comenzar F1 sin aprobación.
+F0 y F1.1 están aprobadas. F1.2 incorpora estructuras y autorización, pendiente de validación del responsable. No hay CRUD visual de proyectos, carga de PDF ni integración con Gemini. No crear commits ni comenzar F1.3 sin aprobación.
