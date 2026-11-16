@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Form, Head, Link } from '@inertiajs/vue3';
+import { Form, Head, Link, router } from '@inertiajs/vue3';
 import { ref } from 'vue';
 import ProjectController from '@/actions/App/Http/Controllers/ProjectController';
 import Heading from '@/components/Heading.vue';
@@ -43,6 +43,30 @@ defineOptions({
     },
 });
 const deleteOpen = ref(false);
+const uploadBusy = ref(false);
+const refreshing = ref(false);
+const listError = ref('');
+function refreshDocuments(): void {
+    if (uploadBusy.value || refreshing.value) return;
+    refreshing.value = true;
+    listError.value = '';
+    router.reload({
+        only: ['project', 'documents', 'canUpload'],
+        onNetworkError: () => {
+            listError.value =
+                'No se pudo actualizar la lista. Comprueba tu conexión y vuelve a intentarlo.';
+            return false;
+        },
+        onHttpException: () => {
+            listError.value =
+                'No se pudo actualizar la lista. Comprueba tu sesión y el acceso al proyecto.';
+            return false;
+        },
+        onFinish: () => {
+            refreshing.value = false;
+        },
+    });
+}
 </script>
 
 <template>
@@ -83,13 +107,27 @@ const deleteOpen = ref(false);
         </section>
         <DocumentUploadForm
             v-if="canUpload"
+            :key="project.id"
             :project-id="project.id"
             :limits="documentLimits"
+            :list-refreshing="refreshing"
+            @busy="uploadBusy = $event"
         />
         <section aria-labelledby="documents-heading" class="space-y-3">
-            <h2 id="documents-heading" class="text-lg font-semibold">
-                Documentos
-            </h2>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <h2 id="documents-heading" class="text-lg font-semibold">
+                    Documentos
+                </h2>
+                <Button
+                    type="button"
+                    variant="outline"
+                    :disabled="uploadBusy || refreshing"
+                    @click="refreshDocuments"
+                >
+                    {{ refreshing ? 'Actualizando…' : 'Actualizar lista' }}
+                </Button>
+            </div>
+            <InputError v-if="listError" role="alert" :message="listError" />
             <p
                 v-if="documents.length === 0"
                 class="text-sm text-muted-foreground"

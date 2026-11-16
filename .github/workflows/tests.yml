@@ -60,6 +60,7 @@ jobs:
         run: |
           cp tests/testing.env.example .env.testing
           composer install --no-scripts --prefer-dist --no-interaction
+          composer pdfparser:patch
           php artisan key:generate --env=testing
           npm ci
           npm run build

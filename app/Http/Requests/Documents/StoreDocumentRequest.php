@@ -6,6 +6,7 @@ use App\Models\Document;
 use App\Models\Project;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Gate;
+use Inertia\Inertia;
 
 class StoreDocumentRequest extends FormRequest
 {
@@ -14,6 +15,15 @@ class StoreDocumentRequest extends FormRequest
         $project = $this->route('project');
         abort_unless($project instanceof Project, 404);
         Gate::authorize('create', [Document::class, $project]);
+        // A lost redirect can leave a prior upload receipt unread in the session.
+        // Clear it before file validation too; preserve unrelated flash data.
+        $flash = Inertia::pullFlashed($this);
+        if (array_key_exists('documentUpload', $flash) || array_key_exists('documentUploadError', $flash)) {
+            unset($flash['documentUpload'], $flash['documentUploadError'], $flash['toast']);
+        }
+        if ($flash !== []) {
+            Inertia::flash($flash);
+        }
 
         return true;
     }

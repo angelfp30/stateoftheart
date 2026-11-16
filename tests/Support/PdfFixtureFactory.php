@@ -26,6 +26,17 @@ final class PdfFixtureFactory
             $resources .= ' /XObject << /Im1 6 0 R >>';
             $pixels = self::compress(str_repeat("\x80", 64));
             $extra = '<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length '.strlen($pixels)." >>\nstream\n".$pixels."\nendstream";
+        } elseif (in_array($kind, ['cmap-compact', 'cmap-spaced'], true)) {
+            $content = 'BT /F1 12 Tf 72 720 Td <010203> Tj ET';
+            // Synthetic ligature mapping. A closing array delimiter needs no
+            // trailing space before endbfrange (upstream issue #832).
+            $resources = '/Font << /F1 5 0 R >>';
+            $cmap = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
+                ."/CIDSystemInfo << /Registry (Synthetic) /Ordering (Unicode) /Supplement 0 >> def\n"
+                ."/CMapName /Synthetic def\n/CMapType 2 def\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n"
+                ."1 beginbfrange\n<01> <03> [<0041> <00660066> <0043> ]"
+                .($kind === 'cmap-spaced' ? "\n" : '')."endbfrange\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend";
+            $extra = '<< /Length '.strlen($cmap)." >>\nstream\n".$cmap."\nendstream";
         } elseif ($kind === 'blank') {
             $content = '';
         } elseif ($kind === 'accented') {
@@ -63,7 +74,8 @@ final class PdfFixtureFactory
             '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
             '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << '.$resources.' >> /Contents 4 0 R >>',
             '<< '.$streamFilter.'/Length '.strlen($content)." >>\nstream\n".$content."\nendstream",
-            '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+            '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding'
+                .(in_array($kind, ['cmap-compact', 'cmap-spaced'], true) ? ' /ToUnicode 6 0 R' : '').' >>',
         ];
         if ($extra !== '') {
             $objects[] = $extra;
@@ -114,6 +126,25 @@ final class PdfFixtureFactory
         };
     }
 
+    /** Synthetic CMap entries, used to check exact Unicode and hostile ranges. */
+    public static function cmap(string $entries, string $glyphs = '010203'): string
+    {
+        $cmap = "begincmap\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n"
+            ."1 beginbfrange\n".$entries."endbfrange\nendcmap";
+        // Rebuild offsets and stream sizes rather than modifying a finished PDF.
+        $objects = [
+            '<< /Type /Catalog /Pages 2 0 R >>',
+            '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+            '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+        ];
+        $text = 'BT /F1 12 Tf 72 720 Td <'.$glyphs.'> Tj ET';
+        $objects[] = '<< /Length '.strlen($text)." >>\nstream\n".$text."\nendstream";
+        $objects[] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>';
+        $objects[] = '<< /Length '.strlen($cmap)." >>\nstream\n".$cmap."\nendstream";
+
+        return self::serialize($objects);
+    }
+
     public static function padded(int $bytes): string
     {
         $pdf = self::make('text');
@@ -133,6 +164,24 @@ final class PdfFixtureFactory
         }
 
         throw new \RuntimeException('Cannot generate the exact boundary size.');
+    }
+
+    /** @param list<string> $objects */
+    private static function serialize(array $objects): string
+    {
+        $pdf = "%PDF-1.7\n";
+        $offsets = [0];
+        foreach ($objects as $index => $object) {
+            $offsets[] = strlen($pdf);
+            $pdf .= ($index + 1)." 0 obj\n".$object."\nendobj\n";
+        }
+        $xref = strlen($pdf);
+        $pdf .= "xref\n0 ".count($offsets)."\n0000000000 65535 f \n";
+        foreach (array_slice($offsets, 1) as $offset) {
+            $pdf .= sprintf("%010d 00000 n \n", $offset);
+        }
+
+        return $pdf.'trailer << /Size '.count($offsets).' /Root 1 0 R >>'."\nstartxref\n".$xref."\n%%EOF\n";
     }
 
     private static function compress(string $bytes): string

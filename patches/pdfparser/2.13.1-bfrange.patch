@@ -1,0 +1,175 @@
+--- a/src/Smalot/PdfParser/Font.php
++++ b/src/Smalot/PdfParser/Font.php
+@@ -251,79 +251,106 @@
+                 }
+             }
+ 
+-            // Support for multiple bfrange sections
++            // Support for multiple bfrange sections. Consume tokens in order:
++            // never search for another range inside a destination array (#832).
+             if (preg_match_all('/beginbfrange(?P<sections>.*?)endbfrange/s', $content, $matches)) {
++                // Technical budgets, not a claim that larger CMaps are invalid.
++                // Bound all bfrange work per font, including repeated ranges.
++                $remainingCodes = 65536;
++                $remainingBytes = 4 * 1024 * 1024;
+                 foreach ($matches['sections'] as $section) {
+-                    /**
+-                     * Regexp to capture <from>, <to>, and either <offset> or [...] items.
+-                     * - (?P<from>...) Source range's start
+-                     * - (?P<to>...)   Source range's end
+-                     * - (?P<dest>...) Destination range's offset or each char code
+-                     *                 Some PDF file has 2-byte Unicode values on new lines > added \r\n
+-                     */
+-                    $regexp = '/<(?P<from>[0-9A-F]+)> *<(?P<to>[0-9A-F]+)> *(?P<dest><[0-9A-F]+>|\[[\r\n<>0-9A-F ]+\])[ \r\n]+/is';
+-
+-                    preg_match_all($regexp, $section, $matches);
+-
+-                    foreach ($matches['from'] as $key => $from) {
+-                        $char_from = hexdec($from);
+-                        $char_to = hexdec($matches['to'][$key]);
+-                        $dest = $matches['dest'][$key];
+-
+-                        if (1 === preg_match('/^<(?P<offset>[0-9A-F]+)>$/i', $dest, $offset_matches)) {
+-                            // Support for : <srcCode1> <srcCode2> <dstString>
+-                            //
+-                            // <dstString> is a UTF-16BE string of up to 512 bytes, i.e. it may consist
+-                            // of more than one code unit (e.g. <00310030002F00310031> = "10/11").
+-                            // It is split into 4-digit chunks like in the bfchar/array cases above
+-                            // and below. Only its last byte is incremented for each consecutive
+-                            // source code; the spec requires that this never overflows the byte,
+-                            // therefore the last code unit is incremented as a whole here.
+-                            //
+-                            // See ISO 32000-1:2008, 9.10.3 "ToUnicode CMaps":
+-                            // https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf#page=303
+-                            $parts = preg_split(
+-                                '/([0-9A-F]{4})/i',
+-                                $offset_matches['offset'],
+-                                0,
+-                                \PREG_SPLIT_NO_EMPTY | \PREG_SPLIT_DELIM_CAPTURE
+-                            );
+-                            if (false === $parts || [] === $parts) {
++                    $cursor = 0;
++                    $length = \strlen($section);
++                    $next = static function () use ($section, $length, &$cursor): ?string {
++                        while ($cursor < $length) {
++                            $cursor += strspn($section, "\x00\t\n\f\r ", $cursor);
++                            if ($cursor < $length && '%' === $section[$cursor]) {
++                                $cursor += strcspn($section, "\r\n", $cursor);
+                                 continue;
+                             }
+-                            $offset = hexdec(array_pop($parts));
+-                            $prefix = '';
+-                            foreach ($parts as $part) {
+-                                $prefix .= self::uchr(hexdec($part));
++                            break;
++                        }
++                        if ($cursor === $length) {
++                            return null;
++                        }
++                        $char = $section[$cursor++];
++                        if ('[' === $char || ']' === $char) {
++                            return $char;
++                        }
++                        if ('<' !== $char || false === ($end = strpos($section, '>', $cursor))) {
++                            throw new \RuntimeException('Unsupported bfrange token.');
++                        }
++                        $hex = preg_replace('/[\x00\t\n\f\r ]/', '', substr($section, $cursor, $end - $cursor));
++                        $cursor = $end + 1;
++                        // ToUnicode destination strings are at most 512 bytes.
++                        if (null === $hex || \strlen($hex) > 1024 || 1 !== preg_match('/\A[0-9a-f]+\z/i', $hex)) {
++                            throw new \RuntimeException('Unsupported bfrange hexadecimal string.');
++                        }
++
++                        return '<'.$hex.'>';
++                    };
++                    $decode = static function (string $token) use (&$remainingBytes): string {
++                        $hex = substr($token, 1, -1);
++                        if ('<' !== $token[0] || 0 !== \strlen($hex) % 4) {
++                            throw new \RuntimeException('Unsupported bfrange Unicode string.');
++                        }
++                        $bytes = hex2bin($hex);
++                        if (false === $bytes || !mb_check_encoding($bytes, 'UTF-16BE')) {
++                            throw new \RuntimeException('Unsupported bfrange Unicode sequence.');
++                        }
++                        $text = mb_convert_encoding($bytes, 'UTF-8', 'UTF-16BE');
++                        $remainingBytes -= \strlen($text);
++                        if ($remainingBytes < 0) {
++                            throw new \RuntimeException('Local bfrange text budget exceeded.');
++                        }
++
++                        return $text;
++                    };
++                    while (null !== ($from = $next())) {
++                        $to = $next();
++                        $dest = $next();
++                        if (null === $to || null === $dest
++                            || 1 !== preg_match('/\A<([0-9a-f]{2}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})>\z/i', $from)
++                            || 1 !== preg_match('/\A<[0-9a-f]+>\z/i', $to)
++                            || \strlen($from) !== \strlen($to)) {
++                            throw new \RuntimeException('Unsupported bfrange source range.');
++                        }
++                        $charFrom = hexdec(substr($from, 1, -1));
++                        $charTo = hexdec(substr($to, 1, -1));
++                        $count = $charTo - $charFrom + 1;
++                        if ($count <= 0 || $count > $remainingCodes) {
++                            throw new \RuntimeException('Local bfrange code budget exceeded.');
++                        }
++                        $remainingCodes -= $count;
++                        if ('[' === $dest) {
++                            // Read exactly one destination per source. A missing
++                            // bracket or wrong count aborts; no inner rescan.
++                            for ($position = 0; $position < $count; ++$position) {
++                                $value = $next();
++                                if (null === $value || '<' !== $value[0]) {
++                                    throw new \RuntimeException('Invalid bfrange destination array.');
++                                }
++                                $this->table[$charFrom + $position] = $decode($value);
+                             }
+-
+-                            for ($char = $char_from; $char <= $char_to; ++$char) {
+-                                $this->table[$char] = $prefix.self::uchr($char - $char_from + $offset);
++                            if (']' !== $next()) {
++                                throw new \RuntimeException('Invalid bfrange destination count.');
++                            }
++                        } elseif ('<' === $dest[0]) {
++                            $hex = substr($dest, 1, -1);
++                            // Preserve the existing final UTF-16-unit increment,
++                            // but never overflow it or silently replace surrogates.
++                            $decode($dest);
++                            $offset = hexdec(substr($hex, -4));
++                            if ($offset + $count - 1 > 0xffff) {
++                                throw new \RuntimeException('Unsupported bfrange destination overflow.');
++                            }
++                            $prefix = substr($hex, 0, -4);
++                            for ($position = 0; $position < $count; ++$position) {
++                                $value = '<'.$prefix.sprintf('%04X', $offset + $position).'>';
++                                $this->table[$charFrom + $position] = $decode($value);
+                             }
+                         } else {
+-                            // Support for : <srcCode1> <srcCodeN> [<dstString1> <dstString2> ... <dstStringN>]
+-                            $strings = [];
+-                            $matched = preg_match_all('/<(?P<string>[0-9A-F]+)> */is', $dest, $strings);
+-                            if (false === $matched || 0 === $matched) {
+-                                continue;
+-                            }
+-
+-                            foreach ($strings['string'] as $position => $string) {
+-                                $parts = preg_split(
+-                                    '/([0-9A-F]{4})/i',
+-                                    $string,
+-                                    0,
+-                                    \PREG_SPLIT_NO_EMPTY | \PREG_SPLIT_DELIM_CAPTURE
+-                                );
+-                                if (false === $parts) {
+-                                    continue;
+-                                }
+-                                $text = '';
+-                                foreach ($parts as $part) {
+-                                    $text .= self::uchr(hexdec($part));
+-                                }
+-                                $this->table[$char_from + $position] = $text;
+-                            }
++                            throw new \RuntimeException('Unsupported bfrange destination.');
+                         }
+                     }
+                 }

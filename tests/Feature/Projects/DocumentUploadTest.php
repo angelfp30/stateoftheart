@@ -13,7 +13,9 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Support\PdfFixtureFactory;
 
@@ -367,6 +369,7 @@ test('inspection failures give specific safe errors through Inertia without rese
     ['xref_unrecognized', 'resultado es inconcluso'],
     ['encryption_not_supported', 'PDF cifrado'],
     ['local_timeout', 'agotó el tiempo'],
+    ['local_memory_limit', 'límite de memoria'],
     ['local_worker_failed', 'fallo técnico'],
     ['local_configuration_error', 'fallo técnico'],
 ]);
@@ -397,3 +400,193 @@ test('real inconclusive samples report their inspection reason without claiming 
     ['encrypted', 'encryption_not_supported', 'PDF cifrado'],
     ['expansion', 'local_parser_warning', 'emitió advertencias'],
 ]);
+
+test('sequential single-file Inertia visits confirm only their own upload attempt', function () {
+    $project = Project::factory()->create();
+    $this->actingAs($project->user)->from(route('projects.show', $project))->withHeaders([
+        'X-Inertia' => 'true',
+        'X-Inertia-Version' => (string) app(HandleInertiaRequests::class)->version(request()),
+    ]);
+    $ids = [];
+    foreach (['text', 'scan', 'blank'] as $kind) {
+        $attempt = (string) Str::uuid();
+        $this->withHeader('X-Document-Upload-Attempt', $attempt)
+            ->post(route('projects.documents.store', $project), ['file' => pdfUpload($kind)])
+            ->assertSessionHasNoErrors()->assertRedirect(route('projects.show', $project));
+        $response = $this->withCookie(config('session.cookie'), session()->getId())->get(route('projects.show', $project))
+            ->assertOk()->assertJsonPath('flash.documentUpload.attempt', $attempt)
+            ->assertJsonPath('flash.documentUpload.project_id', $project->id)
+            ->assertJsonPath('flash.documentUpload.status', 'stored');
+        $id = $response->json('flash.documentUpload.document_id');
+        $ids[] = $id;
+        expect($project->documents()->whereKey($id)->sole()->status)->toBe(DocumentStatus::Stored);
+        $response->assertJsonMissingPath('flash.documentUpload.private_path')
+            ->assertJsonMissingPath('flash.documentUpload.sha256')
+            ->assertJsonMissingPath('flash.documentUpload.upload_token');
+    }
+    expect(array_unique($ids))->toHaveCount(3)
+        ->and($project->documents()->count())->toBe(3)
+        ->and(Storage::disk('documents')->allFiles())->toHaveCount(3);
+});
+
+test('a mixed sequential selection preserves successes around invalid files and renamed duplicates', function () {
+    $project = Project::factory()->create();
+    $this->actingAs($project->user)->from(route('projects.show', $project))->withHeaders([
+        'X-Inertia' => 'true',
+        'X-Inertia-Version' => (string) app(HandleInertiaRequests::class)->version(request()),
+    ]);
+    $sequence = [
+        [pdfUpload('text'), true],
+        [pdfUpload('truncated'), false],
+        [pdfUpload('text', 'renamed.pdf'), false],
+        [pdfUpload('scan'), true],
+    ];
+    foreach ($sequence as [$file, $success]) {
+        $attempt = (string) Str::uuid();
+        $result = $this->withHeader('X-Document-Upload-Attempt', $attempt)
+            ->post(route('projects.documents.store', $project), ['file' => $file]);
+        $result->assertRedirect(route('projects.show', $project));
+        $success ? $result->assertSessionHasNoErrors() : $result->assertSessionHasErrors('file');
+        $page = $this->withCookie(config('session.cookie'), session()->getId())->get(route('projects.show', $project))->assertOk();
+        if ($success) {
+            $page->assertJsonPath('flash.documentUpload.attempt', $attempt);
+        } else {
+            $page->assertJsonMissingPath('flash.documentUpload');
+        }
+    }
+    expect($project->documents()->count())->toBe(2)
+        ->and(Storage::disk('documents')->allFiles())->toHaveCount(2);
+});
+
+test('a retry after a lost successful response reports the duplicate without confirming a new attempt', function () {
+    $project = Project::factory()->create();
+    $oldAttempt = (string) Str::uuid();
+    $newAttempt = (string) Str::uuid();
+    $this->actingAs($project->user)->from(route('projects.show', $project))->withHeaders([
+        'X-Inertia' => 'true',
+        'X-Inertia-Version' => (string) app(HandleInertiaRequests::class)->version(request()),
+    ])->withHeader('X-Document-Upload-Attempt', $oldAttempt)
+        ->post(route('projects.documents.store', $project), ['file' => pdfUpload()])
+        ->assertSessionHasNoErrors();
+    // No redirected GET: simulate losing the response before the client consumes it.
+    $this->withCookie(config('session.cookie'), session()->getId())->withHeader('X-Document-Upload-Attempt', $newAttempt)
+        ->post(route('projects.documents.store', $project), ['file' => pdfUpload('text', 'renamed.pdf')])
+        ->assertSessionHasErrors(['file' => 'Este PDF ya está cargado en el proyecto.']);
+    $this->get(route('projects.show', $project))->assertOk()
+        ->assertJsonPath('props.errors.file', 'Este PDF ya está cargado en el proyecto.')
+        ->assertJsonMissingPath('flash.documentUpload')
+        ->assertJsonPath('props.documents.0.status', 'stored');
+    expect($project->documents()->count())->toBe(1)
+        ->and(Storage::disk('documents')->allFiles())->toHaveCount(1);
+});
+
+test('upload attempt headers are optional and malformed values are never reflected as confirmations', function (string $header) {
+    $project = Project::factory()->create();
+    $this->actingAs($project->user)->from(route('projects.show', $project))->withHeaders([
+        'X-Inertia' => 'true',
+        'X-Inertia-Version' => (string) app(HandleInertiaRequests::class)->version(request()),
+        'X-Document-Upload-Attempt' => $header,
+    ])->post(route('projects.documents.store', $project), ['file' => pdfUpload()])->assertSessionHasNoErrors();
+    $this->withCookie(config('session.cookie'), session()->getId())->get(route('projects.show', $project))
+        ->assertOk()->assertJsonMissingPath('flash.documentUpload');
+    expect($project->documents()->sole()->status)->toBe(DocumentStatus::Stored);
+})->with(['', 'not-a-uuid']);
+
+test('individual requests in a selection cannot exceed project limits or confirm a rejected file', function (bool $spaceLimit) {
+    config(['documents.max_files_per_project' => $spaceLimit ? 50 : 1, 'documents.max_project_size_kb' => $spaceLimit ? 2 : 256000]);
+    $project = Project::factory()->create();
+    $first = $spaceLimit
+        ? UploadedFile::fake()->createWithContent('full.pdf', PdfFixtureFactory::padded(2048))
+        : pdfUpload();
+    $this->actingAs($project->user)->from(route('projects.show', $project))->withHeaders([
+        'X-Inertia' => 'true',
+        'X-Inertia-Version' => (string) app(HandleInertiaRequests::class)->version(request()),
+        'X-Document-Upload-Attempt' => (string) Str::uuid(),
+    ])->post(route('projects.documents.store', $project), ['file' => $first])->assertSessionHasNoErrors();
+    $this->withCookie(config('session.cookie'), session()->getId())->get(route('projects.show', $project))->assertOk();
+    $this->withHeader('X-Document-Upload-Attempt', (string) Str::uuid())
+        ->post(route('projects.documents.store', $project), ['file' => pdfUpload('scan')])->assertSessionHasErrors('file');
+    $this->get(route('projects.show', $project))->assertOk()->assertJsonMissingPath('flash.documentUpload');
+    expect($project->documents()->count())->toBe(1)
+        ->and(Storage::disk('documents')->allFiles())->toHaveCount(1);
+})->with([true, false]);
+
+test('a client attempt identifier cannot authorize uploading to a foreign project', function () {
+    $project = Project::factory()->create();
+    $this->actingAs(User::factory()->create())
+        ->withHeader('X-Document-Upload-Attempt', (string) Str::uuid())
+        ->postJson(route('projects.documents.store', $project), ['file' => pdfUpload()])
+        ->assertNotFound();
+    expect($project->documents()->count())->toBe(0)
+        ->and(Storage::disk('documents')->allFiles())->toBe([]);
+});
+
+test('a validation rejection clears an unread previous upload receipt while preserving unrelated flash', function () {
+    $project = Project::factory()->create();
+    $old = (string) Str::uuid();
+    $this->actingAs($project->user)->from(route('projects.show', $project))->withHeaders([
+        'X-Inertia' => 'true',
+        'X-Inertia-Version' => (string) app(HandleInertiaRequests::class)->version(request()),
+        'X-Document-Upload-Attempt' => $old,
+    ])->post(route('projects.documents.store', $project), ['file' => pdfUpload()])->assertSessionHasNoErrors();
+    Inertia::flash('unrelated', 'Preserved notice');
+    session()->save();
+    $this->withCookie(config('session.cookie'), session()->getId())
+        ->withHeader('X-Document-Upload-Attempt', (string) Str::uuid())
+        ->post(route('projects.documents.store', $project), ['file' => pdfUpload('fake', 'notes.txt')])
+        ->assertSessionHasErrors('file');
+    $this->get(route('projects.show', $project))->assertOk()
+        ->assertJsonMissingPath('flash.documentUpload')->assertJsonMissingPath('flash.toast')
+        ->assertJsonPath('flash.unrelated', 'Preserved notice');
+    expect($project->documents()->count())->toBe(1);
+});
+
+test('an uncertain publication has a correlated error receipt and a retry confirms the recovered document', function () {
+    $project = Project::factory()->create();
+    $old = (string) Str::uuid();
+    $this->partialMock(DocumentFiles::class)->shouldReceive('publish')->once()->andReturnUsing(function (Document $document) {
+        Storage::disk('documents')->move($document->private_path.'.part', $document->private_path);
+        throw new RuntimeException('Lost publication acknowledgment');
+    });
+    $this->actingAs($project->user)->from(route('projects.show', $project))->withHeaders([
+        'X-Inertia' => 'true',
+        'X-Inertia-Version' => (string) app(HandleInertiaRequests::class)->version(request()),
+        'X-Document-Upload-Attempt' => $old,
+    ])->post(route('projects.documents.store', $project), ['file' => pdfUpload()])->assertSessionHasErrors('file');
+    $this->withCookie(config('session.cookie'), session()->getId())->get(route('projects.show', $project))->assertOk()
+        ->assertJsonPath('flash.documentUploadError.attempt', $old)
+        ->assertJsonPath('flash.documentUploadError.kind', 'unconfirmed')
+        ->assertJsonMissingPath('flash.documentUpload');
+    $id = $project->documents()->sole()->id;
+    $fresh = (string) Str::uuid();
+    $this->withHeader('X-Document-Upload-Attempt', $fresh)
+        ->post(route('projects.documents.store', $project), ['file' => pdfUpload()])->assertSessionHasNoErrors();
+    $this->get(route('projects.show', $project))->assertOk()
+        ->assertJsonPath('flash.documentUpload.attempt', $fresh)
+        ->assertJsonPath('flash.documentUpload.document_id', $id)
+        ->assertJsonMissingPath('flash.documentUploadError');
+    expect($project->documents()->count())->toBe(1)
+        ->and($project->documents()->sole()->status)->toBe(DocumentStatus::Stored)
+        ->and(Storage::disk('documents')->allFiles())->toHaveCount(1);
+});
+
+test('compact synthetic CMap is stored with original bytes and recovered text', function () {
+    $project = Project::factory()->create();
+    $file = pdfUpload('cmap-compact');
+    $this->actingAs($project->user)->post(route('projects.documents.store', $project), ['file' => $file])
+        ->assertSessionHasNoErrors()->assertRedirect(route('projects.show', $project));
+    $document = $project->documents()->sole();
+    expect($document->status)->toBe(DocumentStatus::Stored)
+        ->and($document->text_diagnostic->value)->toBe('recovered')
+        ->and($document->sha256)->toBe(hash_file('sha256', $file->getPathname()))
+        ->and(Storage::disk('documents')->get($document->private_path))->toBe(PdfFixtureFactory::make('cmap-compact'));
+});
+
+test('malformed bfrange fails safely before reservations or private publication', function () {
+    $project = Project::factory()->create();
+    $file = UploadedFile::fake()->createWithContent('hostile.pdf', PdfFixtureFactory::cmap('<00000000><FFFFFFFF><0000>'));
+    $this->actingAs($project->user)->post(route('projects.documents.store', $project), ['file' => $file])
+        ->assertSessionHasErrors('file');
+    expect($project->documents()->count())->toBe(0)
+        ->and(Storage::disk('documents')->allFiles())->toBe([]);
+});

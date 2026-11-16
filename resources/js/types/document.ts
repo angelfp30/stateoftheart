@@ -27,8 +27,25 @@ export const textDiagnosticLabels: Record<
     DocumentSummary['text_diagnostic'],
     string
 > = {
-    not_checked: 'Texto local no comprobado',
-    recovered: 'Texto recuperado localmente',
-    not_recovered: 'Sin texto recuperable localmente',
-    error: 'Extracción local inconclusa',
+    not_checked: 'Estructura aceptada; texto local no comprobado',
+    recovered: 'Estructura aceptada; texto recuperado localmente',
+    not_recovered: 'Estructura aceptada; no se detectó texto localmente',
+    error: 'Estructura aceptada; falló la extracción local de texto',
 };
+
+export type UploadState =
+    | 'pending'
+    | 'uploading'
+    | 'checking'
+    | 'completed'
+    | 'failed'
+    | 'unconfirmed';
+
+export interface UploadItem {
+    id: number;
+    file: File;
+    state: UploadState;
+    attempt: string | null;
+    percentage: number | null;
+    message: string;
+}

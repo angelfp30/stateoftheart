@@ -1,0 +1,8 @@
+{
+    "package": "smalot/pdfparser",
+    "version": "2.13.1",
+    "target": "smalot/pdfparser/src/Smalot/PdfParser/Font.php",
+    "original_sha256": "4d76f0d9607a0f74bb41b1e8a2df338a265a4aac92041a4bdb9a5c721faa0f52",
+    "patched_sha256": "a1c43420108714b60c23ae62697e9d5438c6dd266db392be12aa17ede061f5e1",
+    "patch_sha256": "ed19dadeaf2652dcd7d321c5317b72f3b6e60cd077909f59d70765e159bb72e5"
+}

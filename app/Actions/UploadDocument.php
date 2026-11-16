@@ -5,6 +5,7 @@ namespace App\Actions;
 use App\Enums\DocumentStatus;
 use App\Enums\PdfStructureStatus;
 use App\Enums\TextDiagnostic;
+use App\Exceptions\UnconfirmedDocumentUpload;
 use App\Models\Document;
 use App\Models\Project;
 use App\Models\User;
@@ -38,6 +39,7 @@ class UploadDocument
         }
         if (($result['structure'] ?? null) !== 'valid_by_local_parser') {
             $message = match ($result['reason'] ?? null) {
+                'local_memory_limit' => 'El inspector local agotó su límite de memoria. No se pudo verificar la estructura de este PDF.',
                 'local_timeout' => 'La inspección agotó el tiempo disponible. No se pudo confirmar la estructura del PDF; puedes reintentar.',
                 'local_worker_failed', 'local_configuration_error', 'parser_unavailable', 'unreadable_file' => 'Ocurrió un fallo técnico durante la inspección. No se pudo verificar el PDF; puedes reintentar.',
                 'encryption_not_supported' => 'El inspector local no pudo verificar este PDF cifrado. Prueba una copia sin protección si tienes autorización.',
@@ -79,7 +81,7 @@ class UploadDocument
             return $this->publish($user, $document);
         } catch (Throwable) {
             $this->fail($document);
-            $this->reject('No se pudo completar o confirmar el almacenamiento. Puedes volver a enviar el mismo PDF; se comprobará el intento anterior.');
+            throw UnconfirmedDocumentUpload::withMessages(['file' => 'No se pudo completar o confirmar el almacenamiento. Puedes volver a enviar el mismo PDF; se comprobará el intento anterior.']);
         }
     }
 

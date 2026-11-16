@@ -35,6 +35,11 @@ class PdfProbe
                 '-d', 'display_errors=stderr', '-d', 'log_errors=0', base_path('tools/pdf_probe.php'), '--worker',
                 $path, (string) $maxBytes, (string) $decode, (string) $depth], base_path(), null, null, $timeout);
             $process->run();
+            if (! $process->isSuccessful()
+                && preg_match('/Allowed memory size of \d+ bytes exhausted/', $process->getErrorOutput()) === 1) {
+                // Classify only a known PHP diagnostic; never expose raw stderr.
+                return array_replace($failure, ['reason' => 'local_memory_limit']);
+            }
             $result = json_decode($process->getOutput(), true);
             if (! $process->isSuccessful() || ! is_array($result)
                 || ! in_array($result['structure'] ?? null, ['valid_by_local_parser', 'invalid', 'inconclusive', 'not_checked'], true)

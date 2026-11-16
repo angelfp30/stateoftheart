@@ -147,3 +147,36 @@ test('missing files and invalid configuration return technical failures without 
         ->and($invalid['rows'])->toBe([])
         ->and($invalid['stderr'])->toContain('positive limits');
 });
+
+test('compact and spaced CMap arrays are accepted with unchanged input under existing limits', function () {
+    foreach (['cmap-compact', 'cmap-spaced'] as $kind) {
+        $path = $this->pdfDirectory.'/'.$kind.'.pdf';
+        file_put_contents($path, PdfFixtureFactory::make($kind));
+        $before = hash_file('sha256', $path);
+        $probe = runPdfTechnicalProbe([$path]);
+        expect($probe['exit'])->toBe(0)
+            ->and($probe['stderr'])->toBe('')
+            ->and($probe['rows'][0]['structure'])->toBe('valid_by_local_parser')
+            ->and($probe['rows'][0]['text_diagnostic'])->toBe('recovered')
+            ->and($probe['rows'][0]['text_characters'])->toBe(4)
+            ->and($probe['rows'][0]['gemini_processing'])->toBe('not_tested')
+            ->and($probe['rows'][0]['peak_memory_bytes'])->toBeLessThan(128 * 1024 * 1024)
+            ->and(hash_file('sha256', $path))->toBe($before);
+    }
+});
+
+test('adversarial CMaps remain unpublished and inconclusive without exhausting worker memory', function (string $entries) {
+    $path = $this->pdfDirectory.'/adversarial.pdf';
+    file_put_contents($path, PdfFixtureFactory::cmap($entries));
+    $probe = runPdfTechnicalProbe([$path]);
+    expect($probe['exit'])->toBe(2)
+        ->and($probe['stderr'])->toBe('')
+        ->and($probe['rows'][0]['structure'])->toBe('inconclusive')
+        ->and($probe['rows'][0]['reason'])->toBe('local_parser_failed')
+        ->and($probe['rows'][0]['peak_memory_bytes'])->toBeLessThan(128 * 1024 * 1024)
+        ->and($probe['rows'][0]['duration_ms'])->toBeLessThan(15000);
+})->with([
+    ['<00000000><FFFFFFFF><0000>'],
+    ['<01><03>[<0041><006600660069>]'],
+    ['<01><01>[<D800>]'],
+]);

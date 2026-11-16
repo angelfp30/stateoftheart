@@ -76,7 +76,9 @@
             "@types:check",
             "@php artisan test"
         ],
+        "pdfparser:patch": "@php tools/apply_pdfparser_patch.php",
         "post-autoload-dump": [
+            "@pdfparser:patch",
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
             "@php artisan package:discover --ansi"
         ],

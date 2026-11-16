@@ -9,3 +9,6 @@
 CHANGELOG.md export-ignore
 README.md export-ignore
 .github/workflows/browser-tests.yml export-ignore
+
+# Unified diffs prefix empty context lines with one required space.
+patches/pdfparser/*.patch whitespace=-blank-at-eol
