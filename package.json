@@ -6,9 +6,10 @@
         "build": "vp build",
         "build:ssr": "vp build && vp build --ssr",
         "dev": "vp dev",
-        "check": "vp check",
+        "check": "vp check && npm run test:frontend",
         "check:fix": "vp check --fix",
-        "types:check": "vue-tsc --noEmit"
+        "types:check": "vue-tsc --noEmit",
+        "test:frontend": "node --test tests/Frontend/*.test.mjs"
     },
     "dependencies": {
         "@inertiajs/vite": "^3.0.0",

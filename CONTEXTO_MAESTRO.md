@@ -360,8 +360,9 @@ Que Gemini genere una lista de afirmaciones no garantiza que sea exhaustiva. Imp
 
 ### Archivos y proyectos
 
-- Validar PDF por tipo real y contenido procesable, no solo extensión; límites configurables de tamaño y cantidad, sin fijar valores arbitrarios en esta especificación.
-- Hash SHA-256 para integridad y detectar duplicados; definir política por proyecto en F1.
+- Validar PDF por tipo real y estructura, no solo extensión. La extracción local de texto es un diagnóstico: un PDF estructuralmente válido puede admitirse sin texto recuperable. Un resultado estructural inconcluso no certifica corrupción ni permite publicarlo automáticamente. La procesabilidad con Gemini File Search se comprobará en F2.
+- SHA-256 sobre bytes reales; impedir duplicados dentro del mismo proyecto y permitir el mismo contenido en proyectos distintos. Los reintentos recuperan la fila sin reservar permanentemente el hash.
+- Límites operativos iniciales configurables: 10 MiB por archivo, 50 documentos/reservas que consumen capacidad y 250 MiB por proyecto. Contar reservas y borrados pendientes; liberar cuota de fallos solo tras confirmar limpieza. En F1.4 se admite un archivo por envío. Detalles de consistencia y diagnóstico en docs/F1_4.md.
 - Almacenamiento **privado**; descarga y borrado requieren autorización del propietario.
 - El borrado debe considerar si un documento participa en ejecuciones anteriores: no romper snapshots ni referencias; definir política de conservación/retención y avisos antes del borrado.
 - Iniciar un `run` únicamente con ≥5 PDF válidos, tema no vacío y acceso autorizado.

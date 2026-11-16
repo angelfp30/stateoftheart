@@ -42,6 +42,9 @@ class Document extends Model
     /** @use HasFactory<DocumentFactory> */
     use HasFactory;
 
+    // Preserve timestamptz instants regardless of the PostgreSQL session timezone.
+    protected $dateFormat = 'Y-m-d H:i:sP';
+
     protected $attributes = [
         'status' => 'uploading',
         'pdf_structure_status' => 'not_checked',
@@ -106,6 +109,6 @@ class Document extends Model
     {
         return $this->status === DocumentStatus::Uploading
             && $this->upload_expires_at !== null
-            && $this->upload_expires_at->isPast();
+            && $this->upload_expires_at->lessThanOrEqualTo(now());
     }
 }

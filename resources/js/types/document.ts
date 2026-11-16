@@ -1,0 +1,34 @@
+export interface DocumentSummary {
+    id: number;
+    original_name: string;
+    size: number;
+    status:
+        | 'uploading'
+        | 'stored'
+        | 'upload_failed'
+        | 'deleting'
+        | 'deletion_failed';
+    text_diagnostic: 'not_checked' | 'recovered' | 'not_recovered' | 'error';
+    pdf_structure_status:
+        | 'not_checked'
+        | 'valid_by_local_parser'
+        | 'invalid'
+        | 'inconclusive';
+    retry_available: boolean;
+}
+export const documentStatusLabels: Record<DocumentSummary['status'], string> = {
+    uploading: 'Carga pendiente',
+    stored: 'Almacenado',
+    upload_failed: 'Carga fallida',
+    deleting: 'Eliminación pendiente',
+    deletion_failed: 'Eliminación pendiente',
+};
+export const textDiagnosticLabels: Record<
+    DocumentSummary['text_diagnostic'],
+    string
+> = {
+    not_checked: 'Texto local no comprobado',
+    recovered: 'Texto recuperado localmente',
+    not_recovered: 'Sin texto recuperable localmente',
+    error: 'Extracción local inconclusa',
+};

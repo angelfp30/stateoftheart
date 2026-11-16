@@ -3,6 +3,9 @@ import { Form, Head, Link } from '@inertiajs/vue3';
 import { ref } from 'vue';
 import ProjectController from '@/actions/App/Http/Controllers/ProjectController';
 import Heading from '@/components/Heading.vue';
+import DocumentUploadForm from '@/components/projects/DocumentUploadForm.vue';
+import { documentStatusLabels, textDiagnosticLabels } from '@/types/document';
+import type { DocumentSummary } from '@/types/document';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
 import {
@@ -23,6 +26,13 @@ defineProps<{
     project: ProjectDetail;
     canUpdate: boolean;
     canDelete: boolean;
+    canUpload: boolean;
+    documents: DocumentSummary[];
+    documentLimits: {
+        max_file_bytes: number;
+        max_files: number;
+        max_project_bytes: number;
+    };
 }>();
 defineOptions({
     layout: {
@@ -70,6 +80,45 @@ const deleteOpen = ref(false);
             <p class="rounded-lg border p-4 wrap-anywhere whitespace-pre-wrap">
                 {{ project.research_topic || 'Sin tema definido' }}
             </p>
+        </section>
+        <DocumentUploadForm
+            v-if="canUpload"
+            :project-id="project.id"
+            :limits="documentLimits"
+        />
+        <section aria-labelledby="documents-heading" class="space-y-3">
+            <h2 id="documents-heading" class="text-lg font-semibold">
+                Documentos
+            </h2>
+            <p
+                v-if="documents.length === 0"
+                class="text-sm text-muted-foreground"
+            >
+                Todavía no hay documentos asociados.
+            </p>
+            <ul v-else class="divide-y rounded-lg border">
+                <li
+                    v-for="document in documents"
+                    :key="document.id"
+                    class="space-y-1 p-4"
+                >
+                    <p class="font-medium wrap-anywhere">
+                        {{ document.original_name }}
+                    </p>
+                    <p class="text-sm text-muted-foreground">
+                        {{ (document.size / 1048576).toFixed(2) }} MiB ·
+                        {{ documentStatusLabels[document.status] }}
+                    </p>
+                    <p v-if="document.status === 'stored'" class="text-sm">
+                        {{ textDiagnosticLabels[document.text_diagnostic] }}.
+                        Procesabilidad con Gemini no comprobada.
+                    </p>
+                    <p v-if="document.retry_available" class="text-sm">
+                        Puedes volver a seleccionar el mismo PDF para reintentar
+                        la carga.
+                    </p>
+                </li>
+            </ul>
         </section>
         <div class="flex flex-wrap gap-3">
             <Button v-if="canUpdate" as-child

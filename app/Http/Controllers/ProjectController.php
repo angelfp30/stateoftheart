@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Actions\DeleteProject;
+use App\Enums\DocumentStatus;
 use App\Http\Requests\Projects\StoreProjectRequest;
 use App\Http\Requests\Projects\UpdateProjectRequest;
+use App\Models\Document;
 use App\Models\Project;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
@@ -57,6 +59,16 @@ class ProjectController extends Controller
 
         return Inertia::render('projects/Show', [
             'project' => $project->only(['id', 'title', 'research_topic', 'status', 'created_at', 'updated_at', 'documents_count']),
+            'canUpload' => $request->user()->can('create', [Document::class, $project]),
+            'documentLimits' => [
+                'max_file_bytes' => (int) config('documents.max_file_size_kb') * 1024,
+                'max_files' => (int) config('documents.max_files_per_project'),
+                'max_project_bytes' => (int) config('documents.max_project_size_kb') * 1024,
+            ],
+            'documents' => $project->documents()->orderByDesc('id')->get()->map(fn (Document $document): array => [
+                ...$document->only(['id', 'original_name', 'size', 'status', 'pdf_structure_status', 'text_diagnostic']),
+                'retry_available' => $document->status === DocumentStatus::UploadFailed || $document->hasExpiredUploadReservation(),
+            ]),
             'canUpdate' => $request->user()->can('update', $project),
             'canDelete' => $request->user()->can('delete', $project),
         ]);
