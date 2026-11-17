@@ -43,4 +43,6 @@ F0 y F1.1–F1.5 están aprobadas funcionalmente. F1.5 incorpora carga múltiple
 
 El inspector utiliza un parche acotado y reproducible de smalot/pdfparser 2.13.1 para arrays bfrange (issue #832). Composer lo aplica automáticamente; si instalas con --no-scripts, ejecuta composer pdfparser:patch antes de usar la aplicación. Consulta [instalación y mantenimiento del parche](patches/pdfparser/README.md).
 
-F1.6 implementa descarga privada y eliminación recuperable de documentos y proyectos por lotes de diez, con exclusión local verificada en Laragon. Consulta [el informe y las pruebas manuales](docs/F1_6.md). Aprobada funcionalmente tras las comprobaciones manuales; se autoriza únicamente su commit de cierre. La publicación y verificación de CI quedan pendientes. No se comienza F1.7 ni F2.
+F1.6 implementa descarga privada y eliminación recuperable de documentos y proyectos por lotes de diez, con exclusión local verificada en Laragon. Consulta [el informe y las pruebas manuales](docs/F1_6.md). El responsable aprobó las comprobaciones manuales y confirmó su publicación y el workflow de CI satisfactorio.
+
+F1.7 consolida integridad independiente de límites de subida y diagnóstico de solo lectura coordinado por proyecto. Consulta [garantías, recuperación y cierre documental](docs/F1_7.md). Aprobada funcionalmente y autorizado su único commit de cierre. La publicación y verificación de CI quedan pendientes; no se inicia F2.

@@ -889,6 +889,28 @@ function mountDocumentActions(fetchResult) {
         busy,
         text,
         app,
+        setConfirmation: (value) => {
+            const dialog = nodes('div').find(
+                (node) => typeof node.props['onUpdate:open'] === 'function',
+            );
+            dialog.props['onUpdate:open'](value);
+        },
+        confirmationOpen: () =>
+            nodes('div').find(
+                (node) => typeof node.props['onUpdate:open'] === 'function',
+            ).props.open,
+        cancelConfirmation: () => {
+            const cancel = nodes('button').find(
+                (node) => text(node) === 'Cancelar',
+            );
+            assert.equal(cancel.props.type, 'button');
+            cancel.props.onClick?.({});
+            // Exercise the DialogClose model contract; no form submit event.
+            const dialog = nodes('div').find(
+                (node) => typeof node.props['onUpdate:open'] === 'function',
+            );
+            dialog.props['onUpdate:open'](false);
+        },
         signal: () => signal,
         download: () =>
             nodes('button')
@@ -1086,6 +1108,28 @@ function mountProjectLifecycle(status = 'deleting') {
     return {
         calls,
         text,
+        setConfirmation: (value) => {
+            const dialog = nodes('div').find(
+                (node) => typeof node.props['onUpdate:open'] === 'function',
+            );
+            dialog.props['onUpdate:open'](value);
+        },
+        confirmationOpen: () =>
+            nodes('div').find(
+                (node) => typeof node.props['onUpdate:open'] === 'function',
+            ).props.open,
+        cancelConfirmation: () => {
+            const cancel = nodes('button').find(
+                (node) => text(node) === 'Cancelar',
+            );
+            assert.equal(cancel.props.type, 'button');
+            cancel.props.onClick?.({});
+            // Exercise the DialogClose model contract; no form submit event.
+            const dialog = nodes('div').find(
+                (node) => typeof node.props['onUpdate:open'] === 'function',
+            );
+            dialog.props['onUpdate:open'](false);
+        },
         submit: () => nodes('form')[0].props.onSubmit({ preventDefault() {} }),
     };
 }
@@ -1111,4 +1155,29 @@ await test('failed projects retain a recovery action and uncertain network resul
     await Vue.nextTick();
     assert.ok(ui.text().includes('Actualiza el listado antes de continuar'));
     assert.ok(ui.text().includes('Continuar eliminación'));
+});
+
+await test('dismissing the document confirmation before submission never sends a destructive request', async () => {
+    const ui = mountDocumentActions({});
+    ui.setConfirmation(true);
+    await Vue.nextTick();
+    assert.equal(ui.confirmationOpen(), true);
+    ui.cancelConfirmation();
+    await Vue.nextTick();
+    assert.equal(ui.confirmationOpen(), false);
+    assert.equal(ui.calls.length, 0);
+    ui.setConfirmation(true);
+    await Vue.nextTick();
+    assert.equal(ui.confirmationOpen(), true);
+    assert.equal(ui.calls.length, 0);
+});
+await test('dismissing the project confirmation keeps deletion unstarted', async () => {
+    const ui = mountProjectLifecycle('draft');
+    ui.setConfirmation(true);
+    await Vue.nextTick();
+    assert.equal(ui.confirmationOpen(), true);
+    ui.cancelConfirmation();
+    await Vue.nextTick();
+    assert.equal(ui.confirmationOpen(), false);
+    assert.equal(ui.calls.length, 0);
 });

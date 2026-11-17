@@ -1,5 +1,7 @@
 <?php
 
+use Smalot\PdfParser\Config;
+use Smalot\PdfParser\Parser;
 use Symfony\Component\Process\Process;
 use Tests\Support\PdfFixtureFactory;
 
@@ -180,3 +182,33 @@ test('adversarial CMaps remain unpublished and inconclusive without exhausting w
     ['<01><03>[<0041><006600660069>]'],
     ['<01><01>[<D800>]'],
 ]);
+
+test('unmapped glyph bytes preserve accepted structure while reporting local text encoding failure', function () {
+    // The second glyph has no ToUnicode entry. The parser falls back to raw 0x82.
+    $bytes = PdfFixtureFactory::cmap("<01> <01> <0041>\n", '0182');
+    $path = $this->pdfDirectory.'/unmapped-glyph.pdf';
+    file_put_contents($path, $bytes);
+    $config = new Config;
+    $config->setRetainImageContent(false);
+    $config->setDecodeMemoryLimit(16777216);
+    $config->setMaxNestingDepth(128);
+    $parsed = (new Parser([], $config))->parseFile($path);
+    expect($parsed->getPages())->toHaveCount(1);
+    $text = $parsed->getPages()[0]->getText();
+    expect(mb_check_encoding($text, 'UTF-8'))->toBeFalse()
+        ->and(preg_replace('/[\s\p{Z}\x{FEFF}]+/u', '', $text))->toBeNull()
+        ->and(preg_last_error())->toBe(PREG_BAD_UTF8_ERROR);
+
+    $probe = runPdfTechnicalProbe([$path]);
+    $result = $probe['rows'][0];
+    expect($probe['exit'])->toBe(0)->and($probe['stderr'])->toBe('')
+        ->and($result['structure'])->toBe('valid_by_local_parser')
+        ->and($result['pages'])->toBe(1)
+        ->and($result['text_diagnostic'])->toBe('error')
+        ->and($result['reason'])->toBe('local_text_extraction_failed')
+        ->and($result['text_characters'])->toBeNull()
+        ->and($result['parser_warnings'])->toBeFalse()
+        ->and($result['gemini_processing'])->toBe('not_tested')
+        ->and($result['sha256'])->toBe(hash('sha256', $bytes))
+        ->and(file_get_contents($path))->toBe($bytes);
+});

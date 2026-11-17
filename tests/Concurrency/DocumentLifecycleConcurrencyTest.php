@@ -2,6 +2,7 @@
 
 use App\Actions\DeleteDocument;
 use App\Actions\DeleteProject;
+use App\Actions\DownloadDocument;
 use App\Actions\UploadDocument;
 use App\Enums\DocumentStatus;
 use App\Exceptions\ProjectFilesBusy;
@@ -13,6 +14,7 @@ use App\Support\TestingDatabaseGuard;
 use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -115,4 +117,51 @@ test('a lost acknowledgement after committed row deletion is reconciled without 
     }
     expect($document->fresh())->toBeNull();
     Storage::disk('documents')->assertMissing($document->private_path);
+});
+
+test('diagnostics refuse the physical publication or deletion interval in an independent process', function (string $mode) {
+    $project = Project::factory()->create();
+    $file = UploadedFile::fake()->createWithContent('sample.pdf', PdfFixtureFactory::make('text'));
+    $document = app(UploadDocument::class)->reserve($project->user, $project, [
+        'original_name' => 'sample.pdf', 'sha256' => hash_file('sha256', $file->getPathname()), 'size' => $file->getSize(), 'mime' => 'application/pdf',
+    ]);
+    app(DocumentFiles::class)->write($file, $document);
+    if ($mode === 'delete') {
+        $document = app(UploadDocument::class)->publish($project->user, $document);
+    }
+    $worker = lifecycleWorker($mode, $project, $document, $this->marker);
+    try {
+        $started = microtime(true);
+        expect(Artisan::call('documents:diagnose', ['--project' => $project->id]))->toBe(1)
+            ->and(Artisan::output())->toContain('project_busy_not_checked', 'projects checked: 0; not checked: 1')
+            ->not->toContain('stored_file_missing', 'unconfirmed_final_file', 'unreferenced_file');
+        expect(microtime(true) - $started)->toBeLessThan(3);
+    } finally {
+        file_put_contents($this->marker.'.release', 'release');
+        $worker->wait();
+    }
+    expect($worker->getExitCode())->toBe(0);
+    expect(Artisan::call('documents:diagnose', ['--project' => $project->id]))->toBe(0);
+})->with(['publish', 'delete']);
+
+test('a diagnostic shared lease permits downloads and excludes physical mutations in other processes', function () {
+    $project = Project::factory()->create();
+    $file = UploadedFile::fake()->createWithContent('sample.pdf', PdfFixtureFactory::make('text'));
+    $document = app(UploadDocument::class)->handle($project->user, $project, $file);
+    $worker = lifecycleWorker('diagnose', $project, $document, $this->marker);
+    try {
+        expect(fn () => app(DeleteDocument::class)->handle($project->user, $project, $document))->toThrow(ProjectFilesBusy::class);
+        expect(fn () => app(UploadDocument::class)->reserve($project->user, $project, [
+            'sha256' => str_repeat('a', 64), 'size' => 1, 'mime' => 'application/pdf', 'original_name' => 'another.pdf',
+        ]))->toThrow(ProjectFilesBusy::class);
+        $response = app(DownloadDocument::class)->handle($project->user, $project, $document);
+        ob_start();
+        $response->sendContent();
+        $downloaded = ob_get_clean();
+        expect(hash('sha256', $downloaded))->toBe($document->sha256);
+    } finally {
+        file_put_contents($this->marker.'.release', 'release');
+        $worker->wait();
+    }
+    expect($worker->getExitCode())->toBe(0)->and($worker->getOutput())->toContain('projects checked: 1; not checked: 0');
 });

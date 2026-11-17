@@ -590,3 +590,27 @@ test('malformed bfrange fails safely before reservations or private publication'
     expect($project->documents()->count())->toBe(0)
         ->and(Storage::disk('documents')->allFiles())->toBe([]);
 });
+
+test('a real unmapped glyph extraction failure still stores and downloads the unchanged private original', function () {
+    $project = Project::factory()->create();
+    $bytes = PdfFixtureFactory::cmap("<01> <01> <0041>\n", '0182');
+    $file = UploadedFile::fake()->createWithContent('synthetic-unmapped-glyph.pdf', $bytes);
+    $hash = hash('sha256', $bytes);
+    $this->actingAs($project->user)->post(route('projects.documents.store', $project), ['file' => $file])
+        ->assertRedirect(route('projects.show', $project))->assertSessionHasNoErrors();
+    $document = $project->documents()->sole();
+    expect($document->status)->toBe(DocumentStatus::Stored)
+        ->and($document->pdf_structure_status->value)->toBe('valid_by_local_parser')
+        ->and($document->text_diagnostic->value)->toBe('error')
+        ->and($document->diagnostic_code)->toBe('local_text_extraction_failed')
+        ->and($document->sha256)->toBe($hash)
+        ->and($document->size)->toBe(strlen($bytes))
+        ->and(Storage::disk('documents')->get($document->private_path))->toBe($bytes)
+        ->and(hash_file('sha256', $file->getPathname()))->toBe($hash);
+    Storage::disk('documents')->assertMissing($document->private_path.'.part');
+    $response = $this->get(route('projects.documents.download', [$project, $document]));
+    $response->assertOk()->assertDownload('synthetic-unmapped-glyph.pdf');
+    $downloaded = $response->streamedContent();
+    expect($downloaded)->toBe($bytes)->and(hash('sha256', $downloaded))->toBe($hash);
+    expect(Artisan::call('documents:diagnose', ['--project' => $project->id]))->toBe(0);
+});

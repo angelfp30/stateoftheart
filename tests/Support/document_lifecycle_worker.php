@@ -1,12 +1,15 @@
 <?php
 
+use App\Actions\DeleteDocument;
 use App\Actions\DownloadDocument;
+use App\Actions\UploadDocument;
 use App\Models\Document;
 use App\Models\Project;
 use App\Services\Documents\DocumentFiles;
 use App\Support\TestingDatabaseGuard;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Storage;
 use Tests\Support\PdfFixtureFactory;
 
@@ -61,6 +64,43 @@ if ($mode === 'download') {
     } finally {
         unlink($source);
     }
+} elseif (in_array($mode, ['publish', 'delete', 'diagnose'], true)) {
+    $files = new class($wait, $mode) extends DocumentFiles
+    {
+        public function __construct(private Closure $wait, private string $mode) {}
+
+        public function publish(Document $document): void
+        {
+            parent::publish($document);
+            ($this->wait)();
+        }
+
+        public function deleteKnown(Document $document): void
+        {
+            parent::deleteKnown($document);
+            ($this->wait)();
+        }
+
+        public function matches(Document $document, string $path): bool
+        {
+            if ($this->mode === 'diagnose') {
+                ($this->wait)();
+            }
+
+            return parent::matches($document, $path);
+        }
+    };
+    $app->instance(DocumentFiles::class, $files);
+    if ($mode === 'publish') {
+        app(UploadDocument::class)->publish($project->user, $document);
+    } elseif ($mode === 'delete') {
+        app(DeleteDocument::class)->handle($project->user, $project, $document);
+    } else {
+        $status = Artisan::call('documents:diagnose', ['--project' => $project->id]);
+        echo Artisan::output();
+        exit($status);
+    }
+    echo json_encode(['completed' => true]);
 } else {
     exit(2);
 }
