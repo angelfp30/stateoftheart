@@ -3,6 +3,7 @@
 namespace App\Policies;
 
 use App\Enums\DocumentStatus;
+use App\Enums\ProjectStatus;
 use App\Models\Document;
 use App\Models\Project;
 use App\Models\User;
@@ -27,7 +28,7 @@ class DocumentPolicy
             return $owner;
         }
 
-        return $document->status === DocumentStatus::Stored ? Response::allow() : Response::deny('El archivo no está disponible.');
+        return $document->status === DocumentStatus::Stored && $document->project->status === ProjectStatus::Draft ? Response::allow() : Response::deny('El archivo no está disponible.');
     }
 
     public function delete(User $user, Document $document): Response

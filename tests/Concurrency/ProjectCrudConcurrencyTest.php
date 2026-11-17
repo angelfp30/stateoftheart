@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\DeleteProject;
+use App\Exceptions\DocumentOperationFailed;
 use App\Models\Document;
 use App\Models\Project;
 use App\Support\TestingDatabaseGuard;
@@ -8,7 +9,6 @@ use Illuminate\Database\Connection;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 pest()->extend(TestCase::class)->use(DatabaseMigrations::class);
@@ -86,10 +86,10 @@ test('project deletion and concurrent document insertion cannot bypass each othe
 
         $first->beginTransaction();
         $first->table('documents')->insert($document);
-        assertProjectCrudLockTimeout(fn () => (new DeleteProject)->handle($user, $project));
+        assertProjectCrudLockTimeout(fn () => app(DeleteProject::class)->handle($user, $project));
         $first->commit();
 
-        expect(fn () => (new DeleteProject)->handle($user, $project))->toThrow(ValidationException::class)
+        expect(fn () => app(DeleteProject::class)->handle($user, $project))->toThrow(DocumentOperationFailed::class)
             ->and($project->fresh())->not->toBeNull()
             ->and($project->documents()->count())->toBe(1);
     } finally {

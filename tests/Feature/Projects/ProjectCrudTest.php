@@ -15,7 +15,7 @@ test('project pages require authentication and verified email', function () {
     }
     $this->post(route('projects.store'), ['title' => 'Guest'])->assertRedirect(route('login'));
     $this->patch(route('projects.update', $project), ['title' => 'Guest'])->assertRedirect(route('login'));
-    $this->delete(route('projects.destroy', $project))->assertRedirect(route('login'));
+    $this->delete(route('projects.destroy', $project), ['confirmed' => true])->assertRedirect(route('login'));
 
     $user = User::factory()->unverified()->create();
     $this->actingAs($user)->get(route('projects.index'))->assertRedirect(route('verification.notice'));
@@ -153,23 +153,22 @@ test('projects being deleted remain readable but cannot be edited', function (Pr
 test('empty projects can be deleted without changing the user session', function (ProjectStatus $status) {
     $project = Project::factory()->create(['status' => $status]);
     $user = $project->user;
-    $this->actingAs($user)->delete(route('projects.destroy', $project))
+    $this->actingAs($user)->delete(route('projects.destroy', $project), ['confirmed' => true])
         ->assertSessionHasNoErrors()->assertRedirect(route('projects.index'));
     $this->assertAuthenticatedAs($user);
     expect($project->fresh())->toBeNull();
 })->with(ProjectStatus::cases());
 
-test('every document state prevents project deletion without changing records', function (DocumentStatus $status) {
+test('unmanaged legacy document locations prevent physical project deletion', function (DocumentStatus $status) {
     $project = Project::factory()->create();
     $factory = Document::factory()->for($project);
     $document = ($status === DocumentStatus::Uploading ? $factory->uploading() : $factory)->create(['status' => $status]);
     $beforeProject = $project->fresh()->getAttributes();
     $beforeDocument = $document->fresh()->getAttributes();
     $this->actingAs($project->user)->from(route('projects.show', $project))
-        ->delete(route('projects.destroy', $project))->assertRedirect(route('projects.show', $project))
+        ->delete(route('projects.destroy', $project), ['confirmed' => true])->assertRedirect(route('projects.show', $project))
         ->assertSessionHasErrors('project');
-    expect($project->fresh()->getAttributes())->toBe($beforeProject)
-        ->and($document->fresh()->getAttributes())->toBe($beforeDocument);
+    expect($project->fresh())->not->toBeNull()->and($document->fresh()->getAttributes())->toBe($beforeDocument);
 })->with(DocumentStatus::cases());
 
 test('account deletion remains blocked until the last empty project is deleted', function () {
@@ -177,7 +176,7 @@ test('account deletion remains blocked until the last empty project is deleted',
     $user = $project->user;
     $this->actingAs($user)->delete(route('profile.destroy'), ['password' => 'password'])->assertSessionHasErrors('projects');
     $this->assertAuthenticatedAs($user);
-    $this->delete(route('projects.destroy', $project))->assertRedirect(route('projects.index'));
+    $this->delete(route('projects.destroy', $project), ['confirmed' => true])->assertRedirect(route('projects.index'));
     $this->delete(route('profile.destroy'), ['password' => 'password'])->assertSessionHasNoErrors();
     $this->assertGuest();
     expect($user->fresh())->toBeNull();

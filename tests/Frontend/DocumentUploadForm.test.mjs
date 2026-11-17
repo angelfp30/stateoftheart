@@ -11,7 +11,7 @@ import * as Vue from 'vue';
 
 // Mount the actual Vue templates without a browser or additional dependencies.
 // Only router transport and visual Button/Label wrappers are substituted; useForm is real.
-function component(path, imports) {
+function component(path, imports, globals = {}) {
     const { descriptor } = parse(readFileSync(path, 'utf8'), {
         filename: path,
     });
@@ -31,6 +31,7 @@ function component(path, imports) {
         return imports[name];
     };
     new Script(outputText, { filename: path }).runInNewContext({
+        ...globals,
         crypto: webcrypto,
         require: load,
         module,
@@ -676,6 +677,7 @@ await test('Documents owns refresh and separates accepted structure from failed 
         '@inertiajs/vue3': {
             router,
             Form: wrapper('form'),
+            useForm: inertiaUseForm,
             Head: wrapper('span'),
             Link: wrapper('a'),
         },
@@ -690,6 +692,10 @@ await test('Documents owns refresh and separates accepted structure from failed 
         '@/components/projects/DocumentUploadForm.vue': {
             __esModule: true,
             default: UploadStub,
+        },
+        '@/components/projects/DocumentActions.vue': {
+            __esModule: true,
+            default: wrapper('div'),
         },
         '@/types/document': typeModule('resources/js/types/document.ts'),
         '@/types/project': typeModule('resources/js/types/project.ts'),
@@ -778,4 +784,331 @@ await test('Documents owns refresh and separates accepted structure from failed 
     await Vue.nextTick();
     assert.equal(uploadProps.listRefreshing, false);
     assert.ok(text().includes('Comprueba tu conexión'));
+});
+
+const originalDelete = router.delete.bind(router);
+afterEach(() => {
+    router.delete = originalDelete;
+});
+
+function mountDocumentActions(fetchResult) {
+    const calls = [];
+    const links = [];
+    const revoked = [];
+    const busy = [];
+    let signal;
+    router.delete = (url, options) => {
+        calls.push({ url, options });
+        options.onBefore?.({});
+        options.onStart?.({});
+    };
+    const dialogs = Object.fromEntries(
+        [
+            'Dialog',
+            'DialogClose',
+            'DialogContent',
+            'DialogDescription',
+            'DialogFooter',
+            'DialogHeader',
+            'DialogTitle',
+            'DialogTrigger',
+        ].map((name) => [name, wrapper('div')]),
+    );
+    const Actions = component(
+        'resources/js/components/projects/DocumentActions.vue',
+        {
+            vue: Vue,
+            '@inertiajs/vue3': { useForm: inertiaUseForm },
+            '@/components/InputError.vue': {
+                __esModule: true,
+                default: InputError,
+            },
+            '@/components/ui/button': { Button: wrapper('button') },
+            '@/components/ui/dialog': dialogs,
+            '@/routes/projects/documents': {
+                download: () => ({ url: '/projects/1/documents/2/download' }),
+                destroy: () => ({ url: '/projects/1/documents/2' }),
+            },
+        },
+        {
+            fetch: async (url, options) => {
+                signal = options.signal;
+                return typeof fetchResult === 'function'
+                    ? fetchResult(url, options)
+                    : fetchResult;
+            },
+            AbortController,
+            URL: {
+                createObjectURL: () => 'blob:local-only',
+                revokeObjectURL: (value) => revoked.push(value),
+            },
+            document: {
+                createElement: () => {
+                    const link = {
+                        click() {
+                            links.push({
+                                href: this.href,
+                                download: this.download,
+                            });
+                        },
+                    };
+                    return link;
+                },
+            },
+            setTimeout: (callback) => {
+                callback();
+            },
+        },
+    );
+    const root = element('root');
+    const app = renderer.createApp(Actions, {
+        projectId: 1,
+        busy: false,
+        document: {
+            id: 2,
+            original_name: 'original científico.pdf',
+            size: 3,
+            status: 'stored',
+            can_download: true,
+            can_delete: true,
+        },
+        onBusy: (value) => busy.push(value),
+    });
+    app.mount(root);
+    apps.push(app);
+    const nodes = (type, node = root) => [
+        ...(node.type === type ? [node] : []),
+        ...node.children.flatMap((child) => nodes(type, child)),
+    ];
+    const text = (node = root) =>
+        node.text + node.children.map((child) => text(child)).join('');
+    return {
+        calls,
+        links,
+        revoked,
+        busy,
+        text,
+        app,
+        signal: () => signal,
+        download: () =>
+            nodes('button')
+                .find((node) => text(node) === 'Descargar')
+                .props.onClick({}),
+        remove: () => nodes('form')[0].props.onSubmit({ preventDefault() {} }),
+    };
+}
+const settleActions = async () => {
+    await new Promise((resolve) => setImmediate(resolve));
+    await Vue.nextTick();
+};
+
+await test('document downloads create a temporary local URL only after a complete PDF response', async () => {
+    const ui = mountDocumentActions({
+        ok: true,
+        redirected: false,
+        headers: new Headers({ 'Content-Type': 'application/pdf' }),
+        blob: async () => new Blob(['PDF']),
+    });
+    await ui.download();
+    await settleActions();
+    assert.deepEqual(ui.links, [
+        { href: 'blob:local-only', download: 'original científico.pdf' },
+    ]);
+    assert.deepEqual(ui.revoked, ['blob:local-only']);
+    assert.ok(ui.busy.includes(true));
+    assert.equal(ui.busy.at(-1), false);
+});
+
+await test('download errors are visible without replacing the project page', async () => {
+    const ui = mountDocumentActions({
+        ok: false,
+        redirected: false,
+        headers: new Headers({ 'Content-Type': 'application/json' }),
+        json: async () => ({
+            message: 'El archivo no coincide con su registro.',
+        }),
+    });
+    await ui.download();
+    await settleActions();
+    assert.ok(ui.text().includes('El archivo no coincide'));
+    assert.equal(ui.links.length, 0);
+});
+
+await test('incomplete PDFs and login redirects are never offered as downloads', async () => {
+    for (const response of [
+        {
+            ok: true,
+            redirected: false,
+            headers: new Headers({ 'Content-Type': 'application/pdf' }),
+            blob: async () => new Blob(['P']),
+        },
+        {
+            ok: true,
+            redirected: true,
+            headers: new Headers({ 'Content-Type': 'text/html' }),
+        },
+    ]) {
+        const ui = mountDocumentActions(response);
+        await ui.download();
+        await settleActions();
+        assert.equal(ui.links.length, 0);
+        assert.match(ui.text(), /incompleta|sesión/);
+    }
+});
+
+await test('document deletion sends explicit confirmation and shows recoverable server errors', async () => {
+    const ui = mountDocumentActions(null);
+    assert.equal(ui.calls.length, 0);
+    assert.ok(ui.text().includes('Esta acción no se puede deshacer'));
+    ui.remove();
+    assert.equal(ui.calls.length, 1);
+    assert.equal(ui.calls[0].options.data.confirmed, true);
+    ui.calls[0].options.onError({
+        document: 'Eliminación pendiente. Reintenta.',
+    });
+    ui.calls[0].options.onFinish({});
+    await Vue.nextTick();
+    assert.ok(ui.text().includes('Eliminación pendiente'));
+    assert.equal(ui.busy.at(-1), false);
+});
+
+await test('uncertain delete responses advise refreshing before retrying', async () => {
+    const ui = mountDocumentActions(null);
+    ui.remove();
+    ui.calls[0].options.onNetworkError({});
+    ui.calls[0].options.onFinish({});
+    await Vue.nextTick();
+    assert.ok(ui.text().includes('Actualiza la lista antes de reintentar'));
+});
+
+await test('unmount aborts an unfinished download and late results cannot trigger it', async () => {
+    let resolve;
+    const ui = mountDocumentActions(
+        () =>
+            new Promise((done) => {
+                resolve = done;
+            }),
+    );
+    const promise = ui.download();
+    await Vue.nextTick();
+    ui.app.unmount();
+    apps.splice(apps.indexOf(ui.app), 1);
+    assert.equal(ui.signal().aborted, true);
+    resolve({
+        ok: true,
+        redirected: false,
+        headers: new Headers({ 'Content-Type': 'application/pdf' }),
+        blob: async () => new Blob(['PDF']),
+    });
+    await promise;
+    assert.equal(ui.links.length, 0);
+});
+
+function mountProjectLifecycle(status = 'deleting') {
+    const calls = [];
+    router.delete = (url, options) => {
+        calls.push({ url, options });
+        options.onBefore?.({});
+        options.onStart?.({});
+    };
+    const dialogs = Object.fromEntries(
+        [
+            'Dialog',
+            'DialogClose',
+            'DialogContent',
+            'DialogDescription',
+            'DialogFooter',
+            'DialogHeader',
+            'DialogTitle',
+            'DialogTrigger',
+        ].map((name) => [name, wrapper('div')]),
+    );
+    const Show = component('resources/js/pages/projects/Show.vue', {
+        vue: Vue,
+        '@inertiajs/vue3': {
+            router,
+            useForm: inertiaUseForm,
+            Head: wrapper('span'),
+            Link: wrapper('a'),
+        },
+        '@/actions/App/Http/Controllers/ProjectController': {
+            __esModule: true,
+            default: { destroy: { url: (id) => '/projects/' + id } },
+        },
+        '@/components/Heading.vue': {
+            __esModule: true,
+            default: wrapper('h1'),
+        },
+        '@/components/projects/DocumentUploadForm.vue': {
+            __esModule: true,
+            default: wrapper('div'),
+        },
+        '@/components/projects/DocumentActions.vue': {
+            __esModule: true,
+            default: wrapper('div'),
+        },
+        '@/types/document': typeModule('resources/js/types/document.ts'),
+        '@/types/project': typeModule('resources/js/types/project.ts'),
+        '@/components/InputError.vue': {
+            __esModule: true,
+            default: InputError,
+        },
+        '@/components/ui/button': { Button: wrapper('button') },
+        '@/components/ui/dialog': dialogs,
+        '@/routes/projects': {
+            index: () => '/projects',
+            edit: () => '/projects/1/edit',
+        },
+    });
+    const root = element('root');
+    const app = renderer.createApp(Show, {
+        project: {
+            id: 1,
+            title: 'Synthetic project',
+            status,
+            documents_count: 2,
+            research_topic: null,
+        },
+        canUpdate: false,
+        canDelete: true,
+        canUpload: false,
+        documents: [],
+        documentLimits: {},
+    });
+    app.mount(root);
+    apps.push(app);
+    const nodes = (type, node = root) => [
+        ...(node.type === type ? [node] : []),
+        ...node.children.flatMap((child) => nodes(type, child)),
+    ];
+    const text = (node = root) =>
+        node.text + node.children.map((child) => text(child)).join('');
+    return {
+        calls,
+        text,
+        submit: () => nodes('form')[0].props.onSubmit({ preventDefault() {} }),
+    };
+}
+await test('pending project deletion shows remaining work and requires explicit confirmed submission', async () => {
+    const ui = mountProjectLifecycle();
+    assert.ok(ui.text().includes('Continuar eliminación'));
+    assert.ok(ui.text().includes('Quedan 2 registros'));
+    assert.ok(ui.text().includes('irreversible'));
+    assert.equal(ui.calls.length, 0);
+    ui.submit();
+    assert.equal(ui.calls[0].options.data.confirmed, true);
+    ui.calls[0].options.onError({ project: 'Quedan archivos pendientes.' });
+    ui.calls[0].options.onFinish({});
+    await Vue.nextTick();
+    assert.ok(ui.text().includes('Quedan archivos pendientes.'));
+});
+await test('failed projects retain a recovery action and uncertain network results are explained', async () => {
+    const ui = mountProjectLifecycle('deletion_failed');
+    assert.ok(ui.text().includes('Eliminación incompleta o fallida'));
+    ui.submit();
+    ui.calls[0].options.onNetworkError({});
+    ui.calls[0].options.onFinish({});
+    await Vue.nextTick();
+    assert.ok(ui.text().includes('Actualiza el listado antes de continuar'));
+    assert.ok(ui.text().includes('Continuar eliminación'));
 });

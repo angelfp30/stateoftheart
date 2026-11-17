@@ -159,7 +159,7 @@ test('expired reservations are reclaimed and old publishers or failures cannot m
     $current = $action->reserve($project->user, $project, reservationMetadata($file));
     expect($current->id)->toBe($old->id)->and($current->upload_token)->not->toBe($old->upload_token);
     // Simulate a paused writer returning after its reservation was replaced.
-    $files->write($file, $old);
+    expect(fn () => $files->write($file, $old))->toThrow(RuntimeException::class);
     expect(fn () => $action->publish($project->user, $old))->toThrow(ValidationException::class);
     $action->fail($old);
     expect($current->fresh()->upload_token)->toBe($current->upload_token);
@@ -206,7 +206,7 @@ test('private document summaries contain no location hashes tokens or raw diagno
     $project = Project::factory()->create();
     $this->actingAs($project->user)->post(route('projects.documents.store', $project), ['file' => pdfUpload()])->assertSessionHasNoErrors();
     $this->get(route('projects.show', $project))->assertInertia(fn (Assert $page) => $page
-        ->where('canUpload', true)->has('documents', 1)->has('documents.0', 7)
+        ->where('canUpload', true)->has('documents', 1)->has('documents.0', 9)
         ->missing('documents.0.private_path')->missing('documents.0.sha256')->missing('documents.0.upload_token')
         ->missing('documents.0.diagnostic_code'));
     $this->get('/storage/'.$project->documents()->sole()->private_path)->assertForbidden();

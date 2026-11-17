@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { Form, Head, Link, router } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
 import ProjectController from '@/actions/App/Http/Controllers/ProjectController';
 import Heading from '@/components/Heading.vue';
 import DocumentUploadForm from '@/components/projects/DocumentUploadForm.vue';
+import DocumentActions from '@/components/projects/DocumentActions.vue';
 import { documentStatusLabels, textDiagnosticLabels } from '@/types/document';
 import type { DocumentSummary } from '@/types/document';
 import InputError from '@/components/InputError.vue';
@@ -22,7 +23,7 @@ import { edit, index } from '@/routes/projects';
 import { projectStatusLabels } from '@/types/project';
 import type { ProjectDetail } from '@/types/project';
 
-defineProps<{
+const props = defineProps<{
     project: ProjectDetail;
     canUpdate: boolean;
     canDelete: boolean;
@@ -44,10 +45,56 @@ defineOptions({
 });
 const deleteOpen = ref(false);
 const uploadBusy = ref(false);
+const projectDelete = useForm({ confirmed: true });
+const deletingProject = computed(() => projectDelete.processing);
+const projectDeleteNetworkError = ref('');
+const projectDeleteError = computed(
+    () =>
+        (projectDelete.errors as Record<string, string | undefined>).project ||
+        projectDelete.errors.confirmed ||
+        projectDeleteNetworkError.value,
+);
+const documentBusy = ref<Record<number, boolean>>({});
+const actionsBusy = computed(() =>
+    Object.values(documentBusy.value).some(Boolean),
+);
 const refreshing = ref(false);
 const listError = ref('');
+function removeProject(): void {
+    if (
+        uploadBusy.value ||
+        refreshing.value ||
+        actionsBusy.value ||
+        projectDelete.processing
+    )
+        return;
+    projectDeleteNetworkError.value = '';
+    projectDelete.clearErrors();
+    projectDelete.delete(ProjectController.destroy.url(props.project.id), {
+        preserveScroll: true,
+        onSuccess: () => {
+            deleteOpen.value = false;
+        },
+        onNetworkError: () => {
+            projectDeleteNetworkError.value =
+                'No se pudo confirmar la eliminación del proyecto. Actualiza el listado antes de continuar.';
+            return false;
+        },
+        onHttpException: () => {
+            projectDeleteNetworkError.value =
+                'No se pudo confirmar el resultado. Comprueba tu sesión y actualiza el proyecto.';
+            return false;
+        },
+    });
+}
 function refreshDocuments(): void {
-    if (uploadBusy.value || refreshing.value) return;
+    if (
+        uploadBusy.value ||
+        refreshing.value ||
+        actionsBusy.value ||
+        deletingProject.value
+    )
+        return;
     refreshing.value = true;
     listError.value = '';
     router.reload({
@@ -110,9 +157,22 @@ function refreshDocuments(): void {
             :key="project.id"
             :project-id="project.id"
             :limits="documentLimits"
-            :list-refreshing="refreshing"
+            :list-refreshing="refreshing || actionsBusy || deletingProject"
             @busy="uploadBusy = $event"
         />
+        <p
+            v-if="project.status !== 'draft'"
+            class="rounded-lg border p-4 text-sm"
+            role="status"
+        >
+            {{
+                project.status === 'deletion_failed'
+                    ? 'Eliminación incompleta o fallida.'
+                    : 'Eliminación pendiente.'
+            }}
+            Quedan {{ project.documents_count }} registros documentales.
+            Continúa la eliminación del proyecto para completarla.
+        </p>
         <section aria-labelledby="documents-heading" class="space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <h2 id="documents-heading" class="text-lg font-semibold">
@@ -121,7 +181,12 @@ function refreshDocuments(): void {
                 <Button
                     type="button"
                     variant="outline"
-                    :disabled="uploadBusy || refreshing"
+                    :disabled="
+                        uploadBusy ||
+                        refreshing ||
+                        actionsBusy ||
+                        deletingProject
+                    "
                     @click="refreshDocuments"
                 >
                     {{ refreshing ? 'Actualizando…' : 'Actualizar lista' }}
@@ -155,6 +220,12 @@ function refreshDocuments(): void {
                         Puedes volver a seleccionar el mismo PDF para reintentar
                         la carga.
                     </p>
+                    <DocumentActions
+                        :project-id="project.id"
+                        :document="document"
+                        :busy="uploadBusy || refreshing || deletingProject"
+                        @busy="documentBusy[document.id] = $event"
+                    />
                 </li>
             </ul>
         </section>
@@ -167,40 +238,46 @@ function refreshDocuments(): void {
             >
             <Dialog v-if="canDelete" v-model:open="deleteOpen">
                 <DialogTrigger as-child
-                    ><Button variant="destructive"
-                        >Eliminar proyecto</Button
+                    ><Button
+                        variant="destructive"
+                        :disabled="
+                            uploadBusy ||
+                            refreshing ||
+                            actionsBusy ||
+                            deletingProject
+                        "
+                        >{{
+                            project.status === 'draft'
+                                ? 'Eliminar proyecto'
+                                : 'Continuar eliminación'
+                        }}</Button
                     ></DialogTrigger
                 >
                 <DialogContent>
-                    <Form
-                        v-bind="ProjectController.destroy.form(project.id)"
-                        v-slot="{ errors, processing, clearErrors }"
-                        @success="deleteOpen = false"
-                    >
+                    <form @submit.prevent="removeProject">
                         <DialogHeader>
                             <DialogTitle>¿Eliminar este proyecto?</DialogTitle>
                             <DialogDescription>
                                 Se eliminará «{{ project.title }}» de forma
-                                permanente. Esta acción solo está disponible
-                                para proyectos sin documentos asociados.
+                                permanente junto con sus PDF asociados. La
+                                eliminación es irreversible y puede requerir
+                                continuar por lotes.
                             </DialogDescription>
                         </DialogHeader>
-                        <p
-                            v-if="project.documents_count > 0"
-                            class="my-4 text-sm"
-                        >
-                            Este proyecto tiene documentos asociados y no puede
-                            eliminarse todavía. La eliminación segura de esos
-                            documentos aún no está disponible.
-                        </p>
-                        <InputError class="my-4" :message="errors.project" />
+                        <InputError
+                            class="my-4"
+                            :message="projectDeleteError"
+                        />
                         <DialogFooter class="mt-4 gap-2">
                             <DialogClose as-child
                                 ><Button
                                     type="button"
                                     variant="secondary"
-                                    :disabled="processing"
-                                    @click="clearErrors()"
+                                    :disabled="projectDelete.processing"
+                                    @click="
+                                        projectDelete.clearErrors();
+                                        projectDeleteNetworkError = '';
+                                    "
                                     >Cancelar</Button
                                 ></DialogClose
                             >
@@ -208,12 +285,15 @@ function refreshDocuments(): void {
                                 type="submit"
                                 variant="destructive"
                                 :disabled="
-                                    processing || project.documents_count > 0
+                                    projectDelete.processing ||
+                                    uploadBusy ||
+                                    refreshing ||
+                                    actionsBusy
                                 "
                                 >Confirmar eliminación</Button
                             >
                         </DialogFooter>
-                    </Form>
+                    </form>
                 </DialogContent>
             </Dialog>
         </div>

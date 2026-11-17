@@ -4,17 +4,24 @@ namespace App\Http\Controllers;
 
 use App\Actions\DeleteProject;
 use App\Enums\DocumentStatus;
+use App\Enums\ProjectStatus;
+use App\Exceptions\DocumentOperationFailed;
+use App\Exceptions\ProjectFilesBusy;
 use App\Http\Requests\Projects\StoreProjectRequest;
 use App\Http\Requests\Projects\UpdateProjectRequest;
 use App\Models\Document;
 use App\Models\Project;
 use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Throwable;
 
 class ProjectController extends Controller
 {
@@ -67,7 +74,9 @@ class ProjectController extends Controller
             ],
             'documents' => $project->documents()->orderByDesc('id')->get()->map(fn (Document $document): array => [
                 ...$document->only(['id', 'original_name', 'size', 'status', 'pdf_structure_status', 'text_diagnostic']),
-                'retry_available' => $document->status === DocumentStatus::UploadFailed || $document->hasExpiredUploadReservation(),
+                'retry_available' => $project->status === ProjectStatus::Draft && ($document->status === DocumentStatus::UploadFailed || $document->hasExpiredUploadReservation()),
+                'can_download' => $request->user()->can('download', $document),
+                'can_delete' => $project->status === ProjectStatus::Draft && ($document->status !== DocumentStatus::Uploading || $document->hasExpiredUploadReservation()),
             ]),
             'canUpdate' => $request->user()->can('update', $project),
             'canDelete' => $request->user()->can('delete', $project),
@@ -98,9 +107,18 @@ class ProjectController extends Controller
     public function destroy(Request $request, Project $project, DeleteProject $deleteProject): RedirectResponse
     {
         Gate::authorize('delete', $project);
-        $deleteProject->handle($request->user(), $project);
-        Inertia::flash('toast', ['type' => 'success', 'message' => 'Proyecto eliminado.']);
+        $request->validate(['confirmed' => ['required', 'accepted']]);
+        try {
+            $complete = $deleteProject->handle($request->user(), $project);
+        } catch (ProjectFilesBusy|DocumentOperationFailed $exception) {
+            throw ValidationException::withMessages(['project' => $exception->getMessage()]);
+        } catch (AuthorizationException|ModelNotFoundException $exception) {
+            throw $exception;
+        } catch (Throwable) {
+            throw ValidationException::withMessages(['project' => 'No se pudo confirmar la eliminación. Actualiza y reintenta.']);
+        }
+        Inertia::flash('toast', ['type' => $complete ? 'success' : 'info', 'message' => $complete ? 'Proyecto eliminado.' : 'Eliminación pendiente. Continúa para procesar los documentos restantes.']);
 
-        return to_route('projects.index');
+        return $complete ? to_route('projects.index') : to_route('projects.show', $project);
     }
 }

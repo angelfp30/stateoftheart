@@ -364,6 +364,7 @@ Que Gemini genere una lista de afirmaciones no garantiza que sea exhaustiva. Imp
 - SHA-256 sobre bytes reales; impedir duplicados dentro del mismo proyecto y permitir el mismo contenido en proyectos distintos. Los reintentos recuperan la fila sin reservar permanentemente el hash.
 - Límites operativos iniciales configurables: 10 MiB por archivo, 50 documentos/reservas que consumen capacidad y 250 MiB por proyecto. Contar reservas y borrados pendientes; liberar cuota de fallos solo tras confirmar limpieza. En F1.4 se admite un archivo por envío. Detalles de consistencia y diagnóstico en docs/F1_4.md.
 - Almacenamiento **privado**; descarga y borrado requieren autorización del propietario.
+- F1.6: descargar el original tras comprobar ubicación, tamaño y SHA-256; coordinar escrituras, descargas y borrados mediante exclusión local por proyecto y transacciones PostgreSQL breves. Persistir la intención antes del borrado físico, conservar incidencias y completar proyectos por lotes sin borrar recursos desconocidos. La protección de cuentas permanece vigente. Detalles y límites del almacenamiento local en docs/F1_6.md.
 - El borrado debe considerar si un documento participa en ejecuciones anteriores: no romper snapshots ni referencias; definir política de conservación/retención y avisos antes del borrado.
 - Iniciar un `run` únicamente con ≥5 PDF válidos, tema no vacío y acceso autorizado.
 

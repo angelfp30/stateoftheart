@@ -11,6 +11,7 @@ use App\Models\Project;
 use App\Models\User;
 use App\Services\Documents\DocumentFiles;
 use App\Services\Documents\PdfProbe;
+use App\Services\Documents\ProjectFileLock;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\UploadedFile;
@@ -88,7 +89,7 @@ class UploadDocument
     /** @param array<string, mixed> $metadata */
     public function reserve(User $user, Project $project, array $metadata): Document
     {
-        return DB::transaction(function () use ($user, $project, $metadata): Document {
+        return app(ProjectFileLock::class)->exclusive($project->id, fn () => DB::transaction(function () use ($user, $project, $metadata): Document {
             $locked = Project::query()->whereKey($project->getKey())->lockForUpdate()->firstOrFail();
             Gate::forUser($user)->authorize('create', [Document::class, $locked]);
             if (min((int) config('documents.max_files_per_project'), (int) config('documents.max_project_size_kb'),
@@ -154,7 +155,7 @@ class UploadDocument
             $document->save();
 
             return $document;
-        });
+        }));
     }
 
     /**
@@ -174,25 +175,32 @@ class UploadDocument
 
     public function publish(User $user, Document $reservation): Document
     {
-        if (! $this->files->matches($reservation, $this->files->temporary($reservation))) {
-            $this->reject('La copia privada no coincide con el PDF recibido.');
-        }
-
-        return DB::transaction(function () use ($user, $reservation): Document {
-            $project = Project::query()->whereKey($reservation->project_id)->lockForUpdate()->firstOrFail();
-            Gate::forUser($user)->authorize('create', [Document::class, $project]);
-            $document = $project->documents()->whereKey($reservation->id)->lockForUpdate()->firstOrFail();
-            if ($document->status !== DocumentStatus::Uploading
-                || $document->upload_token !== $reservation->upload_token
-                || $document->upload_expires_at === null || $document->hasExpiredUploadReservation()) {
+        return app(ProjectFileLock::class)->exclusive($reservation->project_id, function () use ($user, $reservation): Document {
+            $current = Document::query()->find($reservation->id);
+            if ($current === null || $current->status !== DocumentStatus::Uploading
+                || $current->upload_token !== $reservation->upload_token || $current->hasExpiredUploadReservation()) {
                 $this->reject('La reserva de carga venció o fue renovada. Vuelve a enviar el archivo.');
             }
-            $this->files->publish($document);
-            $document->transitionTo(DocumentStatus::Stored);
-            $document->error_code = null;
-            $document->save();
+            if (! $this->files->matches($reservation, $this->files->temporary($reservation))) {
+                $this->reject('La copia privada no coincide con el PDF recibido.');
+            }
 
-            return $document;
+            return DB::transaction(function () use ($user, $reservation): Document {
+                $project = Project::query()->whereKey($reservation->project_id)->lockForUpdate()->firstOrFail();
+                Gate::forUser($user)->authorize('create', [Document::class, $project]);
+                $document = $project->documents()->whereKey($reservation->id)->lockForUpdate()->firstOrFail();
+                if ($document->status !== DocumentStatus::Uploading
+                    || $document->upload_token !== $reservation->upload_token
+                    || $document->upload_expires_at === null || $document->hasExpiredUploadReservation()) {
+                    $this->reject('La reserva de carga venció o fue renovada. Vuelve a enviar el archivo.');
+                }
+                $this->files->publish($document);
+                $document->transitionTo(DocumentStatus::Stored);
+                $document->error_code = null;
+                $document->save();
+
+                return $document;
+            });
         });
     }
 
@@ -200,7 +208,7 @@ class UploadDocument
     public function fail(Document $reservation): void
     {
         try {
-            DB::transaction(function () use ($reservation): void {
+            app(ProjectFileLock::class)->exclusive($reservation->project_id, fn () => DB::transaction(function () use ($reservation): void {
                 Project::query()->whereKey($reservation->project_id)->lockForUpdate()->firstOrFail();
                 $current = Document::query()->whereKey($reservation->id)->lockForUpdate()->firstOrFail();
                 if ($current->status !== DocumentStatus::Uploading
@@ -219,7 +227,7 @@ class UploadDocument
                 $current->transitionTo(DocumentStatus::UploadFailed);
                 $current->error_code = $clean ? 'upload_failed_clean' : 'upload_cleanup_pending';
                 $current->save();
-            });
+            }));
         } catch (Throwable) {
             // Leave reservation and files intact when their actual state is uncertain.
         }

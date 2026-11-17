@@ -15,6 +15,8 @@ export interface DocumentSummary {
         | 'invalid'
         | 'inconclusive';
     retry_available: boolean;
+    can_download: boolean;
+    can_delete: boolean;
 }
 export const documentStatusLabels: Record<DocumentSummary['status'], string> = {
     uploading: 'Carga pendiente',

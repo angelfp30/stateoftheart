@@ -34,7 +34,9 @@ class DiagnoseDocuments extends Command
                     $known[$document->private_path] = true;
                     $known[$files->temporary($document)] = true;
                     $exists = $files->finalExists($document);
-                    if ($document->status === DocumentStatus::Stored) {
+                    if (in_array($document->status, [DocumentStatus::Deleting, DocumentStatus::DeletionFailed], true)) {
+                        $issue = $document->status === DocumentStatus::Deleting ? 'deletion_pending' : 'deletion_failed';
+                    } elseif ($document->status === DocumentStatus::Stored) {
                         $issue = ! $exists ? 'stored_file_missing' : (! $files->matches($document, $document->private_path) ? 'stored_integrity_mismatch' : null);
                         if ($issue === null && $files->disk()->exists($files->temporary($document))) {
                             $issue = 'unexpected_temporary_file';

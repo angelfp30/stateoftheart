@@ -2,6 +2,7 @@
 
 use App\Actions\DeleteProject;
 use App\Actions\UploadDocument;
+use App\Exceptions\DocumentOperationFailed;
 use App\Models\Document;
 use App\Models\Project;
 use App\Support\TestingDatabaseGuard;
@@ -116,7 +117,7 @@ test('project deletion cannot bypass an uncommitted upload reservation', functio
         DB::setDefaultConnection($second->getName());
         uploadLockTimeout(fn () => app(DeleteProject::class)->handle($user, $project));
         $first->commit();
-        expect(fn () => app(DeleteProject::class)->handle($user, $project))->toThrow(ValidationException::class);
+        expect(fn () => app(DeleteProject::class)->handle($user, $project))->toThrow(DocumentOperationFailed::class);
         expect($project->fresh())->not->toBeNull()->and($project->documents()->count())->toBe(1);
     } finally {
         if ($first->transactionLevel() > 0) {
