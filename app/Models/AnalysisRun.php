@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use LogicException;
 
 /**
@@ -73,6 +74,12 @@ class AnalysisRun extends Model
     public function runDocuments(): HasMany
     {
         return $this->hasMany(RunDocument::class, 'run_id')->orderBy('position');
+    }
+
+    /** @return HasOne<RunFileSearch, $this> */
+    public function fileSearch(): HasOne
+    {
+        return $this->hasOne(RunFileSearch::class, 'run_id');
     }
 
     /** @param Builder<AnalysisRun> $query

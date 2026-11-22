@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Guarded;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use LogicException;
 
 /**
@@ -46,5 +47,11 @@ class RunDocument extends Model
     public function document(): BelongsTo
     {
         return $this->belongsTo(Document::class);
+    }
+
+    /** @return HasOne<RunFileSearchDocument, $this> */
+    public function fileSearch(): HasOne
+    {
+        return $this->hasOne(RunFileSearchDocument::class, 'run_document_id');
     }
 }
