@@ -57,6 +57,12 @@ class Project extends Model
         return $this->hasMany(Document::class);
     }
 
+    /** @return HasMany<AnalysisRun, $this> */
+    public function analysisRuns(): HasMany
+    {
+        return $this->hasMany(AnalysisRun::class);
+    }
+
     /** @param Builder<Project> $query
      * @return Builder<Project>
      */

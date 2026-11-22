@@ -23,8 +23,7 @@ class DeleteDocument
         Gate::forUser($user)->authorize('view', $project);
         abort_unless($document->project_id === $project->id, 404);
         $this->locks->exclusive($project->id, function () use ($user, $project, $document, $projectRemoval): void {
-            // Central deletion eligibility point. F2 must check retained run references
-            // here BEFORE files are removed, coordinated with run creation.
+            // Retention is checked under the same locks as run creation, before any mutation.
             $current = DB::transaction(function () use ($user, $project, $document, $projectRemoval): ?Document {
                 $locked = Project::query()->whereKey($project->id)->lockForUpdate()->firstOrFail();
                 Gate::forUser($user)->authorize('delete', $locked);
@@ -36,6 +35,9 @@ class DeleteDocument
                     return null;
                 }
                 Gate::forUser($user)->authorize('delete', $row);
+                if ($row->runDocuments()->exists()) {
+                    throw new DocumentOperationFailed('analysis_references', 'El documento conserva referencias de análisis y no puede eliminarse por ahora.');
+                }
                 if ($row->status === DocumentStatus::Uploading && ! $row->hasExpiredUploadReservation()) {
                     throw new DocumentOperationFailed('active_upload', 'Existe una reserva de carga vigente. Espera antes de eliminar.');
                 }

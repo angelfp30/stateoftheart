@@ -25,6 +25,9 @@ class DeleteProject
             $current = DB::transaction(function () use ($user, $project): Project {
                 $locked = Project::query()->whereKey($project->id)->lockForUpdate()->firstOrFail();
                 Gate::forUser($user)->authorize('delete', $locked);
+                if ($locked->analysisRuns()->exists()) {
+                    throw new DocumentOperationFailed('analysis_references', 'El proyecto conserva ejecuciones de análisis y no puede eliminarse por ahora.');
+                }
                 if ($locked->documents()->where('status', DocumentStatus::Uploading->value)
                     ->where('upload_expires_at', '>', now()->format('Y-m-d H:i:sP'))->exists()) {
                     throw new DocumentOperationFailed('active_upload', 'Hay una reserva de carga vigente. Espera antes de eliminar el proyecto.');
