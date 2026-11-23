@@ -151,6 +151,7 @@ final class FileSearchGateway
     private function enabled(): void
     {
         $this->require(config('file_search.allow_real') === true, FileSearchFailure::Disabled);
+        $this->require(OperationalPolicy::validProjectKey(config('file_search.provider_project_key')));
         $key = config('file_search.api_key');
         $this->require(is_string($key) && preg_match('/\A[\x21-\x7e]{8,256}\z/', $key) === 1);
     }

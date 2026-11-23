@@ -1,9 +1,15 @@
 <?php
 
+use App\Services\FileSearch\OperationalPolicy;
+
 return [
     // B supplies a transport contract, but real requests still require future authorization.
     'allow_real' => false,
     'api_key' => env('GEMINI_API_KEY', ''),
+    // Set explicitly for a future authorized deployment; never infer from an API key.
+    'provider_project_key' => null,
+    // Zero capacity and an unset interval authorize no remote preparation.
+    'operational_policy' => OperationalPolicy::defaults(),
     'profile' => [
         'version' => 1,
         'api_version' => 'v1beta',

@@ -42,7 +42,7 @@ class RunFileSearchPolicy
     {
         $owner = $this->view($user, $preparation);
 
-        return $owner->denied() ? $owner : Response::deny('Las operaciones remotas no están implementadas en F2.3-A.');
+        return $owner->denied() ? $owner : Response::deny('La coordinación remota todavía no está habilitada.');
     }
 
     public function resume(User $user, RunFileSearch $preparation): Response

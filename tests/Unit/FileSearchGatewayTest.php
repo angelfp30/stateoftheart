@@ -17,6 +17,7 @@ pest()->extend(TestCase::class);
 
 beforeEach(function () {
     config(['file_search.allow_real' => true, 'file_search.api_key' => 'synthetic-gateway-secret']);
+    config(['file_search.provider_project_key' => 'projects/123456789012']);
     Http::preventStrayRequests();
 });
 

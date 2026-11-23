@@ -2,10 +2,12 @@
 
 namespace App\Models;
 
+use App\Casts\ProtectedVerificationCheckpoint;
 use App\Enums\AnalysisRunStatus;
 use App\Enums\FileSearchCleanupStatus;
 use App\Enums\FileSearchPreparationStatus;
 use App\Services\Analysis\AnalysisConfiguration;
+use App\Services\FileSearch\OperationalPolicy;
 use Illuminate\Database\Eloquent\Attributes\Guarded;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -18,6 +20,9 @@ use LogicException;
  * @property FileSearchPreparationStatus $preparation_status
  * @property FileSearchCleanupStatus $cleanup_status
  * @property string|null $remote_store_name
+ * @property array<string, int|null>|null $execution_policy_snapshot
+ * @property-read FileSearchProviderControl|null $providerControl
+ * @property-read User|null $requester
  * @property-read AnalysisRun $run
  */
 #[Guarded(['*'])]
@@ -41,11 +46,15 @@ class RunFileSearch extends Model
             'preparation_status' => FileSearchPreparationStatus::class,
             'cleanup_status' => FileSearchCleanupStatus::class,
             'ready_at' => 'immutable_datetime', 'cleaned_at' => 'immutable_datetime',
+            'requested_at' => 'immutable_datetime', 'next_action_at' => 'immutable_datetime',
+            'lease_expires_at' => 'immutable_datetime', 'execution_policy_snapshot' => 'array',
+            'verification_checkpoint' => ProtectedVerificationCheckpoint::class,
         ];
     }
 
     protected static function booted(): void
     {
+        static::saving(fn (self $preparation) => $preparation->validateOperationalAttributes());
         static::creating(function (self $preparation): void {
             $run = $preparation->run()->firstOrFail();
             $configuration = AnalysisConfiguration::validate($run->configuration_snapshot);
@@ -83,6 +92,60 @@ class RunFileSearch extends Model
             }
         });
         static::deleting(fn () => throw new LogicException('File Search preparation history cannot be deleted.'));
+    }
+
+    private function validateOperationalAttributes(): void
+    {
+        $identity = ['provider_project_key', 'requested_by_user_id', 'requested_at', 'execution_policy_snapshot'];
+        foreach ($identity as $field) {
+            if ($this->exists && $this->isDirty($field) && $this->getRawOriginal($field) !== null) {
+                throw new LogicException('File Search operational request is immutable.');
+            }
+        }
+        $present = count(array_filter($identity, fn ($key) => $this->getAttribute($key) !== null));
+        if (! in_array($present, [0, 4], true)
+            || (($this->getAttribute('lease_token') === null) !== ($this->getAttribute('lease_expires_at') === null))) {
+            throw new LogicException('Incomplete File Search operational request or lease.');
+        }
+        if ($present === 0) {
+            foreach (['next_action_at', 'lease_token', 'lease_expires_at', 'verification_checkpoint'] as $field) {
+                if ($this->getAttribute($field) !== null) {
+                    throw new LogicException('File Search operational metadata requires a request.');
+                }
+            }
+
+            return;
+        }
+        $run = $this->run()->firstOrFail();
+        $configuration = AnalysisConfiguration::validate($run->configuration_snapshot);
+        if (! OperationalPolicy::validProjectKey($this->getAttribute('provider_project_key'))
+            || $configuration['schema_version'] !== 2 || ($configuration['indexing_enabled'] ?? false) !== true
+            || $this->getAttribute('requested_by_user_id') !== $run->project->user_id
+            || ((! $this->exists || $this->getRawOriginal('requested_at') === null) && $run->status !== AnalysisRunStatus::Queued)) {
+            throw new LogicException('Invalid File Search operational request binding.');
+        }
+        $this->execution_policy_snapshot = OperationalPolicy::validate($this->getAttribute('execution_policy_snapshot'));
+        $checkpoint = $this->getAttribute('verification_checkpoint');
+        if ($checkpoint !== null) {
+            $ids = $run->runDocuments()->pluck('id')->all();
+            if ($checkpoint['next_position'] > count($ids) + 1
+                || array_diff($checkpoint['seen_run_document_ids'], $ids) !== []
+                || $checkpoint['page_count'] > $this->execution_policy_snapshot['max_pages_per_verification']) {
+                throw new LogicException('Invalid File Search verification binding.');
+            }
+        }
+    }
+
+    /** @return BelongsTo<FileSearchProviderControl, $this> */
+    public function providerControl(): BelongsTo
+    {
+        return $this->belongsTo(FileSearchProviderControl::class, 'provider_project_key', 'provider_project_key');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function requester(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'requested_by_user_id');
     }
 
     /** @return BelongsTo<AnalysisRun, $this> */
