@@ -1,0 +1,25 @@
+<?php
+
+namespace App\Services\FileSearch;
+
+use Illuminate\Support\Facades\Http;
+
+final class FileSearchSimulation
+{
+    public static function requested(): bool
+    {
+        return config('file_search.simulate_store_creation') === true;
+    }
+
+    public static function assertEnabled(): void
+    {
+        // This is a testing-only flow, never an alternative production permission.
+        // Check the concrete endpoint too: an allow-list can defeat the global flag.
+        if (! self::requested() || ! app()->environment('testing')
+            || config('file_search.allow_real') !== true
+            || ! Http::preventingStrayRequests()
+            || Http::createPendingRequest()->isAllowedRequestUrl('https://generativelanguage.googleapis.com/v1beta/fileSearchStores')) {
+            throw new FileSearchCoordinationException('simulation_not_authorized');
+        }
+    }
+}

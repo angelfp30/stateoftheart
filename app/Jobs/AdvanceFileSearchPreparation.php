@@ -2,6 +2,8 @@
 
 namespace App\Jobs;
 
+use App\Services\FileSearch\FileSearchSimulation;
+use App\Services\FileSearch\FileSearchStoreCreation;
 use App\Services\FileSearch\LocalPreparationWork;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -12,12 +14,16 @@ class AdvanceFileSearchPreparation implements ShouldQueue
 
     public int $tries = 1;
 
-    public int $timeout = 30;
+    public int $timeout = 60;
 
     public function __construct(public readonly int $runId) {}
 
     public function handle(LocalPreparationWork $work): void
     {
-        $work->handle($this->runId);
+        if (FileSearchSimulation::requested()) {
+            app(FileSearchStoreCreation::class)->handle($this->runId);
+        } else {
+            $work->handle($this->runId);
+        }
     }
 }

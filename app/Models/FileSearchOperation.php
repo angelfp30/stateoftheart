@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\ProtectedStoreEvidence;
 use App\Enums\FileSearchOperationKind;
 use App\Enums\FileSearchOperationState;
 use Illuminate\Database\Eloquent\Attributes\Guarded;
@@ -37,12 +38,17 @@ class FileSearchOperation extends Model
         return [
             'kind' => FileSearchOperationKind::class, 'state' => FileSearchOperationState::class,
             'reported_tokens' => 'integer', 'reserved_usd' => 'decimal:8', 'estimated_usd' => 'decimal:8',
+            'received_store_evidence' => ProtectedStoreEvidence::class,
         ];
     }
 
     protected static function booted(): void
     {
         static::creating(function (self $event): void {
+            if ($event->getAttribute('received_store_evidence') !== null
+                && ($event->state !== FileSearchOperationState::Uncertain || $event->kind !== FileSearchOperationKind::CreateStore || $event->intent_id === null)) {
+                throw new LogicException('Response evidence requires an uncertain store observation.');
+            }
             if ($event->intent_id !== null) {
                 if (DB::transactionLevel() === 0) {
                     throw new LogicException('Appending observations requires a transaction.');

@@ -5,6 +5,8 @@ use App\Services\FileSearch\OperationalPolicy;
 return [
     // B supplies a transport contract, but real requests still require future authorization.
     'allow_real' => false,
+    // Explicit in-memory opt-in for C3 tests; never read from the environment.
+    'simulate_store_creation' => false,
     'api_key' => env('GEMINI_API_KEY', ''),
     // Set explicitly for a future authorized deployment; never infer from an API key.
     'provider_project_key' => null,

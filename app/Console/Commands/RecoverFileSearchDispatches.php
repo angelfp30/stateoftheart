@@ -7,7 +7,7 @@ use Illuminate\Console\Command;
 
 class RecoverFileSearchDispatches extends Command
 {
-    protected $signature = 'file-search:recover-dispatches {--limit=25}';
+    protected $signature = 'file-search:recover-dispatches {--limit=25} {--rearm-unstarted : Explicitly include unstarted C2 requests in the testing-only C3 flow}';
 
     protected $description = 'Recover a bounded batch of lost local File Search jobs (no provider calls)';
 
@@ -19,7 +19,7 @@ class RecoverFileSearchDispatches extends Command
 
             return self::INVALID;
         }
-        $this->info('Local jobs scheduled: '.$recover->handle($limit));
+        $this->info('Local jobs scheduled: '.$recover->handle($limit, rearmUnstarted: (bool) $this->option('rearm-unstarted')));
 
         return self::SUCCESS;
     }
