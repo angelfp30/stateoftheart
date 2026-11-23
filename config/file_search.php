@@ -1,8 +1,9 @@
 <?php
 
 return [
-    // F2.3-A defines persistence only. No transport can be enabled here.
+    // B supplies a transport contract, but real requests still require future authorization.
     'allow_real' => false,
+    'api_key' => env('GEMINI_API_KEY', ''),
     'profile' => [
         'version' => 1,
         'api_version' => 'v1beta',
