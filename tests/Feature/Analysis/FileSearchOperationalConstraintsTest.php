@@ -19,7 +19,8 @@ function assertOperationalSqlRejected(Closure $operation, array $states = ['2351
     try {
         DB::transaction($operation);
     } catch (QueryException $exception) {
-        expect($exception->getCode())->toBeIn($states);
+        preg_match('/\b(?:fspc|rfs|fso)_[a-z_]+\b/', $exception->errorInfo[2] ?? '', $constraint);
+        expect($exception->getCode())->toBeIn($states, 'SQLSTATE '.$exception->getCode().'; constraint '.($constraint[0] ?? 'unavailable'));
 
         return;
     }
@@ -66,13 +67,19 @@ test('PostgreSQL validates both policy snapshots independently of model events',
 ]);
 
 test('compound foreign keys bind busy scope intent and lease to the same run', function () {
+    DB::statement("SET LOCAL TIME ZONE 'UTC'");
+    $this->travelTo(now()->startOfSecond()->addMicroseconds(500000));
     $first = Fixtures::preparation();
     $second = Fixtures::preparation(Fixtures::control('projects/987654321012'));
     $intent = FileSearchFixtures::intent($first);
     $otherIntent = FileSearchFixtures::intent($second);
     $token = (string) Str::uuid();
     $first->forceFill(['lease_token' => $token, 'lease_expires_at' => now()->addMinutes(5)])->save();
-    $data = ['busy_run_id' => $first->run_id, 'busy_intent_id' => $intent->id, 'busy_token' => $token, 'busy_since' => now(), 'updated_at' => now()];
+    // Query Builder formats DateTime bindings to seconds without an offset.
+    // Preserve both so the fixture satisfies the date CHECK before testing FKs.
+    $timestamp = now()->format('Y-m-d H:i:s.uP');
+    $data = ['busy_run_id' => $first->run_id, 'busy_intent_id' => $intent->id, 'busy_token' => $token, 'busy_since' => $timestamp, 'updated_at' => $timestamp];
+    expect(DB::table('file_search_provider_controls')->where('provider_project_key', $first->providerControl->getKey())->update($data))->toBe(1);
     foreach ([['busy_run_id' => $second->run_id], ['busy_intent_id' => $otherIntent->id], ['busy_token' => (string) Str::uuid()]] as $changes) {
         assertOperationalSqlRejected(fn () => DB::table('file_search_provider_controls')->where('provider_project_key', $first->providerControl->getKey())->update([...$data, ...$changes]), ['23503']);
     }
