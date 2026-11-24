@@ -96,7 +96,7 @@ test('state matrices remain independent and reject direct shortcuts', function (
     expect($preparation->run->fresh()->status)->toBe(AnalysisRunStatus::Queued);
 });
 
-test('readiness requires every selected document and preserves the queued analysis', function () {
+test('local active documents and closed intents alone cannot establish readiness', function () {
     $preparation = Fixtures::preparation();
     $preparation->remote_store_name = 'fileSearchStores/synthetic-store';
     $preparation->preparation_status = FileSearchPreparationStatus::Preparing;
@@ -124,8 +124,8 @@ test('readiness requires every selected document and preserves the queued analys
     Fixtures::observe($intent, FileSearchOperationState::Dispatched);
     Fixtures::observe($intent, FileSearchOperationState::Confirmed);
     $preparation->ready_at = now();
-    $preparation->save();
-    expect($preparation->fresh()->preparation_status)->toBe(FileSearchPreparationStatus::Ready)
+    expect(fn () => $preparation->save())->toThrow(LogicException::class);
+    expect($preparation->fresh()->preparation_status)->toBe(FileSearchPreparationStatus::Indexing)
         ->and($preparation->run->fresh()->status)->toBe(AnalysisRunStatus::Queued)
         ->and($preparation->run->fresh()->started_at)->toBeNull();
     $document->remote_document_name = $preparation->remote_store_name.'/documents/replacement';

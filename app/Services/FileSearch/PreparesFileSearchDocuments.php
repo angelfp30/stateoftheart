@@ -22,6 +22,9 @@ trait PreparesFileSearchDocuments
     public function scheduleDocuments(int $runId, bool $recover = false): bool
     {
         FileSearchSimulation::assertDocumentsEnabled();
+        if (FileSearchSimulation::inventoryRequested() && $this->inventoryCandidate($runId)) {
+            return $this->scheduleInventory($runId, $recover);
+        }
         $preparation = RunFileSearch::query()->find($runId);
         if ($preparation === null || $preparation->remote_store_name === null) {
             return false;
@@ -71,7 +74,7 @@ trait PreparesFileSearchDocuments
             && $preparation->remote_store_name !== null
             && $preparation->getAttribute('next_action_at') === null
             && $preparation->getAttribute('lease_token') === null
-            && $preparation->getAttribute('requested_at')->addSeconds(1800)->gt($now)
+            && $preparation->getAttribute('requested_at')->addSeconds($preparation->execution_policy_snapshot['preparation_window_seconds'])->gt($now)
             && ! $preparation->documents()->where('status', '!=', 'pending')->exists()
             && ! $preparation->operations()->whereNotNull('run_document_id')->exists();
     }
@@ -80,6 +83,9 @@ trait PreparesFileSearchDocuments
     public function advanceDocument(int $runId): bool
     {
         FileSearchSimulation::assertDocumentsEnabled();
+        if (FileSearchSimulation::inventoryRequested() && $this->inventoryCandidate($runId)) {
+            return $this->advanceInventory($runId);
+        }
         $started = app(FileSearchDocumentClock::class)->seconds();
         $preparation = RunFileSearch::query()->find($runId);
         if ($preparation === null || $preparation->remote_store_name === null || $preparation->getAttribute('next_action_at') === null
@@ -189,11 +195,14 @@ trait PreparesFileSearchDocuments
     {
         $configuration = AnalysisConfiguration::validate($preparation->run->configuration_snapshot);
         $limits = $configuration['indexing_profile']['limits'];
-        $policy = $preparation->execution_policy_snapshot;
+        $policy = OperationalPolicy::validate($preparation->execution_policy_snapshot);
 
         return $limits['connect_timeout_seconds'] === 5 && $limits['request_timeout_seconds'] === 15
             && $policy['min_request_interval_seconds'] === 1 && $policy['max_polls_per_document'] === 12
-            && $policy['document_window_seconds'] === 300 && $policy['preparation_window_seconds'] === 1800;
+            && $policy['document_window_seconds'] === 300
+            && ($policy['preparation_window_seconds'] === 1800
+                || (FileSearchSimulation::inventoryRequested() && $policy === OperationalPolicy::inventorySimulation()
+                    && $preparation->run->runDocuments()->count() === 5));
     }
 
     private function claimDocument(int $runId, int $documentId, FileSearchProviderLease $lease, float $started): ?FileSearchClaim
@@ -237,7 +246,7 @@ trait PreparesFileSearchDocuments
 
                 return null;
             }
-            $expires = $now->addSeconds(self::LEASE_SECONDS)->min($preparation->getAttribute('requested_at')->addSeconds(1800));
+            $expires = $now->addSeconds(self::LEASE_SECONDS)->min($preparation->getAttribute('requested_at')->addSeconds($policy['preparation_window_seconds']));
             if (55 - (app(FileSearchDocumentClock::class)->seconds() - $started) < ($upload ? 45 : 20)
                 || $now->diffInSeconds($expires, false) < ($upload ? 45 : 20)) {
                 $this->stopDocument($preparation, $document, $now, 'document_time_insufficient');
@@ -413,6 +422,11 @@ trait PreparesFileSearchDocuments
                 $next = $next->max($control->getAttribute('paused_until'));
             }
         }
+        if ($preparation->preparation_status->value === 'indexing' && $this->nextDocument($preparation) === null
+            && FileSearchSimulation::inventoryRequested()) {
+            $this->initializeInventory($preparation, $now);
+            $next = $preparation->getAttribute('next_action_at');
+        }
         $expires = $preparation->getAttribute('lease_expires_at');
         $this->clearPermit($preparation, $control, $now, $next);
         $this->locks->assertHeld($preparation->getAttribute('provider_project_key'), $lease);
@@ -526,7 +540,7 @@ trait PreparesFileSearchDocuments
 
     private function documentDeadline(RunFileSearch $preparation, RunFileSearchDocument $document): CarbonImmutable
     {
-        $deadline = $preparation->getAttribute('requested_at')->addSeconds(1800);
+        $deadline = $preparation->getAttribute('requested_at')->addSeconds($preparation->execution_policy_snapshot['preparation_window_seconds']);
         $start = $document->operations()->where('kind', 'start_upload')->where('state', 'dispatched')->oldest('id')->first();
 
         return $start === null ? $deadline : $deadline->min(CarbonImmutable::parse($start->created_at)->addSeconds(300));

@@ -8,6 +8,7 @@ use App\Enums\FileSearchCleanupStatus;
 use App\Enums\FileSearchPreparationStatus;
 use App\Services\Analysis\AnalysisConfiguration;
 use App\Services\FileSearch\OperationalPolicy;
+use App\Services\FileSearch\VerificationCheckpoint;
 use Illuminate\Database\Eloquent\Attributes\Guarded;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -82,8 +83,14 @@ class RunFileSearch extends Model
                 throw new LogicException('Invalid File Search cleanup transition.');
             }
             if ($preparation->isDirty('preparation_status') && $preparation->preparation_status === FileSearchPreparationStatus::Ready) {
+                VerificationCheckpoint::assertEvidence($preparation, complete: true);
                 $selected = $preparation->run->runDocuments()->count();
                 if ($selected < 5 || $preparation->documents()->count() !== $selected
+                    || $preparation->run()->firstOrFail()->status !== AnalysisRunStatus::Queued
+                    || $preparation->run()->firstOrFail()->started_at !== null
+                    || $preparation->getAttribute('error_code') !== null
+                    || $preparation->documents()->whereNotNull('error_code')->exists()
+                    || $preparation->providerControl?->getAttribute('pause_code') !== null
                     || $preparation->documents()->where('status', '!=', 'active')->exists()
                     || $preparation->cleanup_status !== FileSearchCleanupStatus::NotRequested
                     || $preparation->operations()->where('state', 'prepared')->whereDoesntHave('observations', fn ($query) => $query->whereIn('state', ['confirmed', 'rejected']))->exists()) {

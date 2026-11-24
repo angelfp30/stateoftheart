@@ -2,6 +2,7 @@
 
 namespace App\Services\FileSearch;
 
+use App\Models\RunFileSearch;
 use DateTimeImmutable;
 use LogicException;
 use Throwable;
@@ -9,6 +10,49 @@ use Throwable;
 final class VerificationCheckpoint
 {
     public const MAX_BYTES = 16384;
+
+    /** Bind a journal observation to the exact durable checkpoint and frozen selection.
+     * @param  array<string, mixed>  $checkpoint
+     */
+    public static function fingerprint(#[\SensitiveParameter] RunFileSearch $preparation, #[\SensitiveParameter] array $checkpoint): string
+    {
+        return hash('sha256', json_encode([
+            'c6' => 1, 'run' => $preparation->run_id, 'store' => $preparation->remote_store_name,
+            'input' => $preparation->run->input_fingerprint,
+            'selection' => $preparation->run->runDocuments()->get()->map->only([
+                'id', 'document_id', 'project_id', 'position', 'sha256_snapshot', 'size_snapshot', 'mime_snapshot', 'original_name_snapshot',
+            ])->all(),
+            'bindings' => $preparation->documents()->orderBy('run_document_id')->get()->map->only([
+                'run_document_id', 'remote_store_name', 'remote_document_name', 'remote_operation_name', 'provider_state', 'status',
+            ])->all(),
+            'checkpoint' => self::validate($checkpoint),
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    public static function assertEvidence(#[\SensitiveParameter] RunFileSearch $preparation, bool $complete = false): void
+    {
+        $checkpoint = $preparation->getAttribute('verification_checkpoint');
+        if ($checkpoint === null || $checkpoint['phase'] !== 'inventory'
+            || $checkpoint['last_checked_at'] === null
+            || ! $preparation->operations()->where('kind', 'get_store')->where('state', 'confirmed')
+                ->where('remote_resource_name', $preparation->remote_store_name)->exists()
+            || $preparation->operations()->where('kind', 'list_documents')->where('state', 'confirmed')->count() !== $checkpoint['page_count']) {
+            throw new LogicException('Inventory evidence is incomplete.');
+        }
+        $latest = $preparation->operations()->whereIn('kind', ['get_store', 'list_documents'])->where('state', 'confirmed')->reorder()->latest('id')->first();
+        if ($latest === null || $latest->getAttribute('request_fingerprint') !== self::fingerprint($preparation, $checkpoint)) {
+            throw new LogicException('Inventory evidence does not match the checkpoint.');
+        }
+        if ($complete) {
+            $ids = $preparation->run->runDocuments()->pluck('id')->all();
+            if ($checkpoint['page_count'] < 1 || $checkpoint['next_page_token'] !== null
+                || $checkpoint['next_position'] !== count($ids) + 1
+                || count($checkpoint['seen_run_document_ids']) !== count($ids)
+                || array_diff($ids, $checkpoint['seen_run_document_ids']) !== []) {
+                throw new LogicException('Readiness requires a complete exact inventory.');
+            }
+        }
+    }
 
     /** @return array<string, mixed> */
     public static function validate(#[\SensitiveParameter] mixed $value): array

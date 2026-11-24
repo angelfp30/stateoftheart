@@ -6,6 +6,20 @@ use LogicException;
 
 final class OperationalPolicy
 {
+    /** Synthetic five-PDF policy only; never a production quota or billing promise.
+     * @return array<string, int|null>
+     */
+    public static function inventorySimulation(): array
+    {
+        return self::configured('projects/123456789012', array_replace(self::defaults(), [
+            'min_request_interval_seconds' => 1, 'max_requests_per_window' => 106,
+            'request_window_seconds' => 3600, 'max_requests_per_preparation' => 86,
+            'max_polls_per_document' => 12, 'max_pages_per_verification' => 10,
+            'document_window_seconds' => 300, 'preparation_window_seconds' => 3600,
+            'max_input_bytes' => 1048576, 'cleanup_request_reserve' => 20,
+        ]));
+    }
+
     /** @return array<string, int|null> */
     public static function defaults(): array
     {

@@ -25,6 +25,19 @@ test('store simulation is explicitly disabled by default', function () {
     Http::assertNothingSent();
 });
 
+test('inventory simulation needs its own opt-in and retains all document simulation protections', function () {
+    Http::fake();
+    config(['file_search.simulate_store_creation' => true, 'file_search.simulate_document_preparation' => true,
+        'file_search.allow_real' => true]);
+    expect(FileSearchSimulation::inventoryRequested())->toBeFalse()
+        ->and(fn () => FileSearchSimulation::assertInventoryEnabled())->toThrow(FileSearchCoordinationException::class);
+    config(['file_search.simulate_inventory_verification' => true]);
+    FileSearchSimulation::assertInventoryEnabled();
+    config(['file_search.simulate_document_preparation' => false]);
+    expect(fn () => FileSearchSimulation::assertInventoryEnabled())->toThrow(FileSearchCoordinationException::class);
+    Http::assertNothingSent();
+});
+
 test('store simulation requires testing and a blocked real transport', function (string $environment, bool $allow, bool $prevent, bool $allowEndpoint, bool $accepted) {
     config(['file_search.simulate_store_creation' => true, 'file_search.allow_real' => $allow]);
     $this->app->instance('env', $environment);

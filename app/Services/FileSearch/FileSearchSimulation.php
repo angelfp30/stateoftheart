@@ -35,4 +35,17 @@ final class FileSearchSimulation
             throw new FileSearchCoordinationException('document_simulation_not_authorized');
         }
     }
+
+    public static function inventoryRequested(): bool
+    {
+        return config('file_search.simulate_inventory_verification') === true;
+    }
+
+    public static function assertInventoryEnabled(): void
+    {
+        self::assertDocumentsEnabled();
+        if (! self::inventoryRequested()) {
+            throw new FileSearchCoordinationException('inventory_simulation_not_authorized');
+        }
+    }
 }

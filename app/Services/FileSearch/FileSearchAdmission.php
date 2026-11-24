@@ -22,6 +22,7 @@ use Throwable;
 final class FileSearchAdmission
 {
     use PreparesFileSearchDocuments;
+    use VerifiesFileSearchInventory;
 
     // Technical ownership window only; no worker termination or provider quota guarantee.
     public const LEASE_SECONDS = 75;
@@ -303,7 +304,7 @@ final class FileSearchAdmission
     }
 
     /** @return array{AnalysisRun, RunFileSearch, FileSearchProviderControl, CarbonImmutable, array<string, int|null>} */
-    private function locked(#[\SensitiveParameter] User $user, int $runId, #[\SensitiveParameter] FileSearchProviderLease $lease, bool $admission = true, bool $recovery = false, bool $documents = false): array
+    private function locked(#[\SensitiveParameter] User $user, int $runId, #[\SensitiveParameter] FileSearchProviderLease $lease, bool $admission = true, bool $recovery = false, bool $documents = false, bool $verification = false): array
     {
         $reference = AnalysisRun::query()->findOrFail($runId);
         // Fail before SQL row locks if the caller does not own the physical scope.
@@ -330,7 +331,7 @@ final class FileSearchAdmission
         if (! in_array($preparation->preparation_status, $statuses, true)
             || $preparation->cleanup_status !== FileSearchCleanupStatus::NotRequested || (! $documents && ! $recovery && $preparation->remote_store_name !== null)
             || ($documents && ($preparation->remote_store_name === null || ! $preparation->operations()->where('kind', 'create_store')->where('state', 'confirmed')->where('remote_store_name', $preparation->remote_store_name)->exists()))
-            || $preparation->getRawOriginal('verification_checkpoint') !== null
+            || (! $verification && $preparation->getRawOriginal('verification_checkpoint') !== null)
             || $preparation->documents()->count() < 5 || $preparation->documents()->count() !== $run->runDocuments()->count()
             || (! $documents && $preparation->documents()->where('status', '!=', 'pending')->exists())
             || $run->runDocuments()->sum('size_snapshot') > $policy['max_input_bytes']) {
@@ -383,7 +384,7 @@ final class FileSearchAdmission
     }
 
     /** @param array<string, int|null> $policy */
-    private function capacity(#[\SensitiveParameter] FileSearchProviderControl $control, int $runId, CarbonImmutable $now, #[\SensitiveParameter] array $policy, int $additional): void
+    private function capacity(#[\SensitiveParameter] FileSearchProviderControl $control, int $runId, CarbonImmutable $now, #[\SensitiveParameter] array $policy, int $additional, bool $diagnostic = false): void
     {
         // Count roots, never observations. Unresolved reservations never age out.
         $roots = DB::table('file_search_operations as root')->join('run_file_search as prep', 'prep.run_id', '=', 'root.run_id')
@@ -403,6 +404,12 @@ final class FileSearchAdmission
             if ((int) $root->run_id === $runId && ($open || $crossed)) {
                 $preparationUsed++;
             }
+        }
+        if ($diagnostic && $preparationUsed + $additional > $policy['max_requests_per_preparation']) {
+            throw new FileSearchCoordinationException('verification_requests_exhausted');
+        }
+        if ($diagnostic && $windowUsed + $additional > $policy['max_requests_per_window'] - $policy['cleanup_request_reserve']) {
+            throw new FileSearchCoordinationException('verification_shared_capacity_exhausted');
         }
         if ($windowUsed + $additional > $policy['max_requests_per_window'] - $policy['cleanup_request_reserve']
             || $preparationUsed + $additional > $policy['max_requests_per_preparation']) {

@@ -41,6 +41,11 @@ class RecoverFileSearchDispatches
                     $query->where('next_action_at', '<=', app(FileSearchDocumentClock::class)->now()->format('Y-m-d H:i:s.uP'))
                         ->orWhere(fn ($abandoned) => $abandoned->whereNotNull('lease_token')->where('lease_expires_at', '<=', app(FileSearchDocumentClock::class)->now()->format('Y-m-d H:i:s.uP')));
                     if ($documents) {
+                        if (FileSearchSimulation::inventoryRequested()) {
+                            $query->orWhere(fn (Builder $inventory) => $inventory->where('preparation_status', 'indexing')->whereNotNull('remote_store_name')
+                                ->whereNull('next_action_at')->whereNull('lease_token')->whereNull('verification_checkpoint')
+                                ->whereHas('documents')->whereDoesntHave('documents', fn ($document) => $document->where('status', '!=', 'active')));
+                        }
                         // C3 may commit its store before the worker can schedule C4.
                         // This candidate is revalidated under physical and row locks.
                         $query->orWhere(fn (Builder $handoff) => $handoff->where('preparation_status', 'preparing')->whereNotNull('remote_store_name')
@@ -48,7 +53,7 @@ class RecoverFileSearchDispatches
                             ->where('execution_policy_snapshot->min_request_interval_seconds', 1)
                             ->where('execution_policy_snapshot->max_polls_per_document', 12)
                             ->where('execution_policy_snapshot->document_window_seconds', 300)
-                            ->where('execution_policy_snapshot->preparation_window_seconds', 1800)
+                            ->whereIn('execution_policy_snapshot->preparation_window_seconds', FileSearchSimulation::inventoryRequested() ? [1800, 3600] : [1800])
                             ->whereHas('run', fn ($run) => $run->where('configuration_snapshot->indexing_profile->limits->connect_timeout_seconds', 5)
                                 ->where('configuration_snapshot->indexing_profile->limits->request_timeout_seconds', 15))
                             ->whereDoesntHave('documents', fn ($document) => $document->where('status', '!=', 'pending'))
