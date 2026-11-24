@@ -22,4 +22,17 @@ final class FileSearchSimulation
             throw new FileSearchCoordinationException('simulation_not_authorized');
         }
     }
+
+    public static function documentsRequested(): bool
+    {
+        return config('file_search.simulate_document_preparation') === true;
+    }
+
+    public static function assertDocumentsEnabled(): void
+    {
+        self::assertEnabled();
+        if (! self::documentsRequested()) {
+            throw new FileSearchCoordinationException('document_simulation_not_authorized');
+        }
+    }
 }

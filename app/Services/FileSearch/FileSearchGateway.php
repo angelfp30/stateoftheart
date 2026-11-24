@@ -162,6 +162,10 @@ final class FileSearchGateway
     private function send(string $method, #[\SensitiveParameter] string $path, #[\SensitiveParameter] array $data = [], array $headers = [], #[\SensitiveParameter] ?StreamInterface $body = null): Response
     {
         $this->enabled();
+        if (FileSearchSimulation::documentsRequested()) {
+            FileSearchSimulation::assertDocumentsEnabled();
+            $this->require(! Http::createPendingRequest()->isAllowedRequestUrl(self::HOST.$path), FileSearchFailure::Disabled);
+        }
         $mutating = $method !== 'GET';
         $limit = $this->profile['limits']['max_response_bytes'];
         try {

@@ -9,6 +9,7 @@ use App\Models\AnalysisRun;
 use App\Models\Project;
 use App\Models\RunFileSearch;
 use App\Services\Analysis\AnalysisConfiguration;
+use DateTimeInterface;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -41,10 +42,10 @@ final class LocalPreparationWork
             })->exists();
     }
 
-    public static function dispatch(int $runId): void
+    public static function dispatch(int $runId, ?DateTimeInterface $due = null): void
     {
         // DB callback also makes Bus::fake observe the real commit boundary.
-        DB::afterCommit(static fn () => Bus::dispatch((new AdvanceFileSearchPreparation($runId))->afterCommit()));
+        DB::afterCommit(static fn () => Bus::dispatch((new AdvanceFileSearchPreparation($runId))->delay($due)->afterCommit()));
     }
 
     /** Return true only when a due local scheduling request was recovered/acknowledged. */

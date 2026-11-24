@@ -7,6 +7,8 @@ return [
     'allow_real' => false,
     // Explicit in-memory opt-in for C3 tests; never read from the environment.
     'simulate_store_creation' => false,
+    // C4 opt-in is testing-only and never inherited by the closed C3 flow.
+    'simulate_document_preparation' => false,
     'api_key' => env('GEMINI_API_KEY', ''),
     // Set explicitly for a future authorized deployment; never infer from an API key.
     'provider_project_key' => null,

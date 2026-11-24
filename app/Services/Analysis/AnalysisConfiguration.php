@@ -2,10 +2,25 @@
 
 namespace App\Services\Analysis;
 
+use App\Services\FileSearch\FileSearchSimulation;
 use Illuminate\Support\Facades\Validator;
 
 final class AnalysisConfiguration
 {
+    /** New testing-only inputs; never rewrite a historical configuration snapshot.
+     * @return array<string, mixed>
+     */
+    public static function documentSimulation(): array
+    {
+        FileSearchSimulation::assertDocumentsEnabled();
+        $configuration = self::defaults(2);
+        $configuration['indexing_enabled'] = true;
+        $configuration['indexing_profile']['limits']['connect_timeout_seconds'] = 5;
+        $configuration['indexing_profile']['limits']['request_timeout_seconds'] = 15;
+
+        return self::validate($configuration);
+    }
+
     /** @return array<string, mixed> */
     public static function defaults(int $version = 1): array
     {

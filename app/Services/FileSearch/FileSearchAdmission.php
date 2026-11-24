@@ -21,6 +21,8 @@ use Throwable;
 
 final class FileSearchAdmission
 {
+    use PreparesFileSearchDocuments;
+
     // Technical ownership window only; no worker termination or provider quota guarantee.
     public const LEASE_SECONDS = 75;
 
@@ -301,7 +303,7 @@ final class FileSearchAdmission
     }
 
     /** @return array{AnalysisRun, RunFileSearch, FileSearchProviderControl, CarbonImmutable, array<string, int|null>} */
-    private function locked(#[\SensitiveParameter] User $user, int $runId, #[\SensitiveParameter] FileSearchProviderLease $lease, bool $admission = true, bool $recovery = false): array
+    private function locked(#[\SensitiveParameter] User $user, int $runId, #[\SensitiveParameter] FileSearchProviderLease $lease, bool $admission = true, bool $recovery = false, bool $documents = false): array
     {
         $reference = AnalysisRun::query()->findOrFail($runId);
         // Fail before SQL row locks if the caller does not own the physical scope.
@@ -323,11 +325,14 @@ final class FileSearchAdmission
             || OperationalPolicy::validate($control->policy_snapshot) !== $policy) {
             throw new FileSearchCoordinationException('configuration');
         }
-        if (! in_array($preparation->preparation_status, $recovery ? [FileSearchPreparationStatus::Pending, FileSearchPreparationStatus::Preparing, FileSearchPreparationStatus::NeedsReview] : [FileSearchPreparationStatus::Pending, FileSearchPreparationStatus::Preparing], true)
-            || $preparation->cleanup_status !== FileSearchCleanupStatus::NotRequested || (! $recovery && $preparation->remote_store_name !== null)
+        $statuses = $documents ? [FileSearchPreparationStatus::Preparing, FileSearchPreparationStatus::Indexing, FileSearchPreparationStatus::NeedsReview]
+            : ($recovery ? [FileSearchPreparationStatus::Pending, FileSearchPreparationStatus::Preparing, FileSearchPreparationStatus::NeedsReview] : [FileSearchPreparationStatus::Pending, FileSearchPreparationStatus::Preparing]);
+        if (! in_array($preparation->preparation_status, $statuses, true)
+            || $preparation->cleanup_status !== FileSearchCleanupStatus::NotRequested || (! $documents && ! $recovery && $preparation->remote_store_name !== null)
+            || ($documents && ($preparation->remote_store_name === null || ! $preparation->operations()->where('kind', 'create_store')->where('state', 'confirmed')->where('remote_store_name', $preparation->remote_store_name)->exists()))
             || $preparation->getRawOriginal('verification_checkpoint') !== null
             || $preparation->documents()->count() < 5 || $preparation->documents()->count() !== $run->runDocuments()->count()
-            || $preparation->documents()->where('status', '!=', 'pending')->exists()
+            || (! $documents && $preparation->documents()->where('status', '!=', 'pending')->exists())
             || $run->runDocuments()->sum('size_snapshot') > $policy['max_input_bytes']) {
             throw new FileSearchCoordinationException('ineligible');
         }
@@ -433,6 +438,10 @@ final class FileSearchAdmission
 
     private function clock(): CarbonImmutable
     {
+        if (FileSearchSimulation::documentsRequested()) {
+            return app(FileSearchDocumentClock::class)->now();
+        }
+
         return CarbonImmutable::parse(DB::selectOne('select clock_timestamp() as instant')->instant);
     }
 }

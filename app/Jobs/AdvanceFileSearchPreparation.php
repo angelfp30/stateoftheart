@@ -2,6 +2,8 @@
 
 namespace App\Jobs;
 
+use App\Models\RunFileSearch;
+use App\Services\FileSearch\FileSearchAdmission;
 use App\Services\FileSearch\FileSearchSimulation;
 use App\Services\FileSearch\FileSearchStoreCreation;
 use App\Services\FileSearch\LocalPreparationWork;
@@ -20,8 +22,16 @@ class AdvanceFileSearchPreparation implements ShouldQueue
 
     public function handle(LocalPreparationWork $work): void
     {
+        if (FileSearchSimulation::documentsRequested() && RunFileSearch::query()->whereKey($this->runId)->whereNotNull('remote_store_name')->exists()) {
+            app(FileSearchAdmission::class)->advanceDocument($this->runId);
+
+            return;
+        }
         if (FileSearchSimulation::requested()) {
-            app(FileSearchStoreCreation::class)->handle($this->runId);
+            $created = app(FileSearchStoreCreation::class)->handle($this->runId);
+            if ($created && FileSearchSimulation::documentsRequested()) {
+                app(FileSearchAdmission::class)->scheduleDocuments($this->runId);
+            }
         } else {
             $work->handle($this->runId);
         }
