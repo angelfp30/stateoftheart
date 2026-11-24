@@ -59,6 +59,11 @@ final class VerificationCheckpoint
     {
         $keys = ['version', 'phase', 'started_at', 'next_position', 'seen_run_document_ids', 'next_page_token', 'seen_page_token_hashes', 'page_count', 'last_checked_at'];
         try {
+            // Preserve all C6 fields. D adds only its own protected, journal-bound cursor.
+            $cleanup = array_key_exists('cleanup', is_array($value) ? $value : []) ? CleanupCheckpoint::validate($value['cleanup']) : null;
+            if ($cleanup !== null) {
+                unset($value['cleanup']);
+            }
             if (! is_array($value) || count($value) !== count($keys) || array_diff(array_keys($value), $keys) !== []
                 || $value['version'] !== 1 || ! in_array($value['phase'], ['store', 'documents', 'inventory'], true)
                 || ! is_int($value['next_position']) || $value['next_position'] < 1 || $value['next_position'] > 51
@@ -95,7 +100,12 @@ final class VerificationCheckpoint
                 self::invalid();
             }
 
-            return array_replace(array_fill_keys($keys, null), $value);
+            $result = array_replace(array_fill_keys($keys, null), $value, $cleanup === null ? [] : ['cleanup' => $cleanup]);
+            if (strlen(json_encode($result, JSON_THROW_ON_ERROR)) > self::MAX_BYTES) {
+                self::invalid();
+            }
+
+            return $result;
         } catch (Throwable) {
             self::invalid();
         }

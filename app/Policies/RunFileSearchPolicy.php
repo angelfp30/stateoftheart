@@ -6,6 +6,7 @@ use App\Enums\AnalysisRunStatus;
 use App\Models\AnalysisRun;
 use App\Models\RunFileSearch;
 use App\Models\User;
+use App\Services\FileSearch\FileSearchSimulation;
 use Illuminate\Auth\Access\Response;
 
 class RunFileSearchPolicy
@@ -52,6 +53,16 @@ class RunFileSearchPolicy
 
     public function cleanup(User $user, RunFileSearch $preparation): Response
     {
-        return $this->prepare($user, $preparation);
+        $owner = $this->view($user, $preparation);
+        if ($owner->denied()) {
+            return $owner;
+        }
+        try {
+            FileSearchSimulation::assertCleanupEnabled();
+        } catch (\Throwable) {
+            return Response::deny('La limpieza remota no está habilitada.');
+        }
+
+        return Response::allow();
     }
 }

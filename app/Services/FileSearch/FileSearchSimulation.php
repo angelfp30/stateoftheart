@@ -48,4 +48,17 @@ final class FileSearchSimulation
             throw new FileSearchCoordinationException('inventory_simulation_not_authorized');
         }
     }
+
+    public static function cleanupRequested(): bool
+    {
+        return config('file_search.simulate_cleanup') === true;
+    }
+
+    public static function assertCleanupEnabled(): void
+    {
+        self::assertDocumentsEnabled();
+        if (! self::cleanupRequested()) {
+            throw new FileSearchCoordinationException('cleanup_simulation_not_authorized');
+        }
+    }
 }

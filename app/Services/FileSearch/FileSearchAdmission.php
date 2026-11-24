@@ -21,6 +21,7 @@ use Throwable;
 
 final class FileSearchAdmission
 {
+    use CleansFileSearch;
     use PreparesFileSearchDocuments;
     use VerifiesFileSearchInventory;
 
@@ -384,7 +385,7 @@ final class FileSearchAdmission
     }
 
     /** @param array<string, int|null> $policy */
-    private function capacity(#[\SensitiveParameter] FileSearchProviderControl $control, int $runId, CarbonImmutable $now, #[\SensitiveParameter] array $policy, int $additional, bool $diagnostic = false): void
+    private function capacity(#[\SensitiveParameter] FileSearchProviderControl $control, int $runId, CarbonImmutable $now, #[\SensitiveParameter] array $policy, int $additional, bool $diagnostic = false, bool $cleanup = false): void
     {
         // Count roots, never observations. Unresolved reservations never age out.
         $roots = DB::table('file_search_operations as root')->join('run_file_search as prep', 'prep.run_id', '=', 'root.run_id')
@@ -404,6 +405,13 @@ final class FileSearchAdmission
             if ((int) $root->run_id === $runId && ($open || $crossed)) {
                 $preparationUsed++;
             }
+        }
+        if ($cleanup) {
+            if ($windowUsed + $additional > $policy['max_requests_per_window']) {
+                throw new FileSearchCoordinationException('cleanup_shared_capacity_exhausted');
+            }
+
+            return;
         }
         if ($diagnostic && $preparationUsed + $additional > $policy['max_requests_per_preparation']) {
             throw new FileSearchCoordinationException('verification_requests_exhausted');

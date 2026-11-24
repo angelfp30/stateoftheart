@@ -11,6 +11,8 @@ return [
     'simulate_document_preparation' => false,
     // C6 is a separate testing-only opt-in; never read from the environment.
     'simulate_inventory_verification' => false,
+    // D is manual and testing-only; never enabled through the environment.
+    'simulate_cleanup' => false,
     'api_key' => env('GEMINI_API_KEY', ''),
     // Set explicitly for a future authorized deployment; never infer from an API key.
     'provider_project_key' => null,
