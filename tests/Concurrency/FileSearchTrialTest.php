@@ -31,6 +31,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\Support\AnalysisRunFixtures;
+use Tests\Support\FileSearchSignedFixture;
 use Tests\Support\InventorySimulationClock;
 use Tests\TestCase;
 
@@ -173,27 +174,7 @@ function trialCleanup(RunFileSearch $preparation, bool $resume = true, bool $con
  */
 function signedTrialFixture(array $manifest): array
 {
-    $disk = Storage::disk('local');
-    $disk->makeDirectory('testing/signed');
-    $prefix = $disk->path('testing/signed/'.Str::uuid());
-    file_put_contents($prefix.'.cnf', "[req]\ndistinguished_name=dn\n[dn]\n");
-    $private = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048, 'config' => $prefix.'.cnf']);
-    expect($private)->not->toBeFalse();
-    $public = openssl_pkey_get_details($private)['key'];
-    $manifest['simulation_only'] = false;
-    $payload = ['purpose' => 'file-search-fictitious-v1', 'manifest' => $manifest];
-    openssl_sign(json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), $signature, $private, OPENSSL_ALGO_SHA256);
-    $bytes = json_encode([...$payload, 'signature' => base64_encode($signature)], JSON_THROW_ON_ERROR);
-    $hash = hash('sha256', $bytes);
-    $handle = fopen($prefix.'.json', 'x+b');
-    fwrite($handle, $bytes);
-    fclose($handle);
-    file_put_contents($prefix.'.jsonl', json_encode(['authorization' => $hash, 'sequence' => 0, 'phase' => 'preparation', 'used' => [], 'last_end' => null])."\n");
-    config(['file_search.allow_real' => false, 'file_search.simulate_trial' => false, 'file_search.simulate_store_creation' => false,
-        'file_search.simulate_document_preparation' => false, 'file_search.simulate_inventory_verification' => false,
-        'file_search.simulate_cleanup' => false]);
-
-    return [FileSearchTrialAuthorization::forTesting($prefix.'.json', $public, $hash, $prefix.'.jsonl'), $prefix, $public, $hash];
+    return FileSearchSignedFixture::issue($manifest);
 }
 
 test('signed trial runs C3 C4 C6 and D with linked private cuts and unchanged scientific state', function () {

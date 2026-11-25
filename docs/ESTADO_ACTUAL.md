@@ -1,66 +1,63 @@
 # Estado operativo de Stateoftheart
 
 Fotografía reemplazable al cerrar cada incremento; el histórico conserva las evidencias detalladas.
-Actualizado: 25 de noviembre de 2026. La confirmación de GitHub proviene del responsable.
+Actualizado: 25 de noviembre de 2026.
 
 ## Último hito publicado
 
-- `ffa3644b4aef9304c3ed4625cf1af6cec94d5f80` — `feat(f2.3): preparar habilitacion real acotada de File Search`.
-- Implementación y pruebas simuladas aprobadas; publicación y resultado correcto en GitHub confirmados por el responsable. No equivale a validación operativa Linux.
-- Incremento anterior de precisión temporal de continuaciones database cerrado y publicado (`31e60a1`).
+- HEAD de partida: `04e7526321a8164f1f9c68e93deadb5d312e5220`. Optimización del contexto publicada y GitHub Actions en verde, confirmados por el responsable.
+- Hito funcional previo: `ffa3644b4aef9304c3ed4625cf1af6cec94d5f80`, habilitación acotada independiente del entorno de File Search.
+- La publicación anterior no acredita las comprobaciones Linux nuevas.
 
 ## Funcionalidades implementadas
 
-- F0/F1: entorno y autenticación, proyectos por propietario y PDF privados, validación e integridad documental; F1 estabilizada.
-- F2.1: prueba técnica de viabilidad condicionada; no acredita trazabilidad científica completa.
-- F2.2: persistencia de AnalysisRun y snapshots documentales.
-- F2.3: persistencia operativa, gateway HTTP tipado, admisión/exclusión y recuperación conservadora; creación de store C3, subida/indexación secuencial C4, inventario exacto y ready técnico C6, limpieza D, probados con HTTP simulado.
-- Permiso acotado independiente del simulado: manifiesto firmado, estado acumulado separado, contexto de worker limitado a una ejecución, guardas en entradas/gateway e integración con daemon nativo Laravel.
-- Cortes privados A (ready antes de limpieza) y B (ausencias confirmadas, limpieza completa y revocación), vinculados a ejecución/autorización y entre sí; evidencia local exclusivamente ficticia.
-- Extracción científica y fases posteriores siguen pendientes; el ready técnico no inicia análisis.
+- F0/F1: entorno/auth, proyectos por propietario y PDF privados; F1 estabilizada.
+- F2.1: viabilidad técnica condicionada; F2.2: AnalysisRun y snapshots.
+- F2.3: persistencia operativa, gateway tipado, admisión/exclusión, recuperación conservadora, C3/C4/C6/D con HTTP simulado.
+- Permiso firmado acotado, diario acumulado, contexto por run y daemon nativo Laravel; cortes privados A/B vinculados. La evidencia disponible es exclusivamente ficticia.
+- Extracción científica y fases posteriores pendientes; ready técnico no inicia análisis.
 
 ## Garantías vigentes
 
-- `allow_real=false`; `LINUX_OPERATIONALLY_APPROVED=false`; autoridad real sin aprovisionar. No hay autorización operativa para ensayo real.
-- Testing con HTTP simulado y autoridades ficticias separadas por propósito, incapaces de autorizar transporte real. BD exclusiva: `stateoftheart_testing`.
-- Permiso vinculado a run, propietario, operador, proyectos, fingerprint, perfil/política y cinco PDF con ID/orden/tamaño/SHA-256. Emisión única, plazos fijos y consumos acumulados; reiniciar/recargar no renueva nada.
-- Fases preparación → solo limpieza → revoked; revocación terminal. Guardas antes de admisión y despacho, posesión efectiva, barreras duraderas y recuperación sin repetir mutaciones inciertas.
-- Perfil exclusivo: cinco PDF sintéticos aprobados, una solicitud simultánea, intervalo 20 s desde fin de respuesta; conexión 5 s, HTTP total 15 s, par de subida 80 s, job 90 s, lease 105 s, retry_after 120 s.
-- Presupuestos 86 ordinarias + 40 limpieza, techo compartido 126; preparación máxima 7200 s y vigencia total máxima 10800 s. `processing_enabled=false`; AnalysisRun queda queued sin started_at.
-- Continuaciones database con redondeo hacia arriba y comprobación posterior de plazos; sesión de subida dentro del mismo proceso; cola/contexto aislados por run y bloqueo de workers genéricos.
-- Autenticidad criptográfica en código; inmutabilidad de código/autoridad y resistencia a sustitución/rollback del diario dependen también de permisos efectivos de Ubuntu aún pendientes.
+- `allow_real=false`; `LINUX_OPERATIONALLY_APPROVED=false`; autoridad real sin aprovisionar.
+- Testing exclusivamente en PostgreSQL `stateoftheart_testing`, HTTP fake y autoridades ficticias incapaces de autorizar transporte real.
+- Permiso vinculado a run/propietario/operador/proyectos/fingerprint/perfil/política y cinco PDF; plazos fijos, emisión única y consumos acumulados.
+- Preparación → solo limpieza → revoked; barreras duraderas previas a mutaciones; recuperación sin repetir resultados inciertos.
+- Perfil conservado: una solicitud simultánea; 20 s desde fin de respuesta; conexión/HTTP 5/15 s; subida 80 s; job 90 s; lease 105 s; retry_after 120 s.
+- Presupuestos 86 ordinarias + 40 limpieza, techo 126; preparación 7200 s y vigencia 10800 s; processing_enabled=false, AnalysisRun queued sin started_at.
+- Se conservan ceilSecond, comprobaciones posteriores de elegibilidad, sesión de subida en el mismo proceso y aislamiento de cola/contexto por run.
+- Inmutabilidad de código/autoridad y protección del diario contra truncado/sustitución/rollback siguen pendientes de permisos efectivos en Ubuntu.
 
-## Validación ya aprobada
+## Incremento actual: validación operativa Linux preparada para CI
 
-- Ensayo completo: 91 pruebas / 2445 aserciones; regresiones adicionales de File Search: 487 / 5767; selección final firmada: 37 / 487. Selecciones parcialmente solapadas: no sumar.
-- Pint, PHPStan y comprobaciones de diff aprobados en el incremento funcional. GitHub correcto confirmado por el responsable; estas pruebas no acreditan timeout/terminación efectivos en Linux.
-- Detalle, selecciones intermedias, incidencias y ubicación de artefactos privados: [Validación y alcance de la aprobación](F2_3.md#validación-y-alcance-de-la-aprobación).
+- Autorizados por el responsable: implementación operativa simulada, modificación del workflow y pruebas pertinentes. Preparación aprobada por el responsable para ejecución en Actions; staging y commit local autorizados para los 15 archivos del incremento. Push no autorizado. Linux sigue pendiente de validación efectiva en CI.
+- `tests/OperationalLinux/FileSearchDaemonTest.php`: 42 casos preparados, separados de la suite por defecto.
+- Cuatro escenarios con timeout real de 90 s: HTTP fake detenido, bloqueo SQL de ejecución, bloqueo SQL al registrar el fallo y descendientes reales en el grupo.
+- Medición real 105/120, latencia SQL controlada, exclusión entre daemons, duplicado temprano y recuperación tras SIGKILL. La limpieza externa nunca cuenta como timeout nativo.
+- 37 escenarios de SIGKILL en C3, start/finish upload y DELETE documento/store; conservan barreras, presupuestos, estado científico y corte A. Solo esta matriz acelera el reloj de clasificación posterior.
+- Workflow secuencial sobre la misma BD de testing, PCNTL/POSIX explícitos y evidencia saneada permitida por lista cerrada. Sin tolerar fallos ni omisiones Linux.
+- Comando bloqueado y fixture comparten únicamente los argumentos nativos existentes. No se introduce runner productivo, supervisor ni infraestructura.
 
-## Incremento actual
+## Comprobaciones y límites
 
-- Optimización de instrucciones y contexto: AGENTS permanente, skill reutilizable `stateoftheart-workflow` y este resumen operativo.
-- Autorización exclusivamente documental; pendiente revisión. Sin staging, commit ni push autorizados para este incremento.
-- El repositorio ignora actualmente AGENTS.md y .agents/; sus cambios son locales. No se modifica esa configuración en este incremento.
+- Regresión firmada afectada: **37 pruebas / 450 aserciones**, aprobada en Windows con HTTP fake. No sumar con selecciones históricas solapadas.
+- Fixtures nuevas: **3 pruebas / 54 aserciones**, aprobadas; preparación de subidas y DELETE y cadena de cortes A/B. Pint, PHPStan habitual, sintaxis y YAML aprobados. Evidencia y límites: ver [evidencia del incremento](F2_3.md#validación-operativa-linux-preparada-para-ci--25-de-noviembre-de-2026).
+- Los 42 casos operativos **no se ejecutaron en Windows ni en CI durante esta entrega**. No se acredita aprobación Linux.
+- La inspección del Worker instalado muestra dos riesgos que la puerta estricta debe hacer visibles: el fallo puede bloquear en SQL antes de matar el PID y la muerte del PID no mata automáticamente sus descendientes. No convertir la limpieza de pruebas en una garantía productiva.
+- Permanecen pendientes la ejecución/revisión de CI y la corrección Linux que indiquen sus resultados, sin ensanchar 90/105/120 ni retirar guardas.
 
-## Bloqueos y siguientes hitos
+## Frontera CI / Ubuntu
 
-Las l?neas operativa y cient?fica pueden avanzar por incrementos autorizados independientes mediante simulaci?n, sin habilitar transporte real ni saltarse dependencias t?cnicas imprescindibles. La validaci?n Linux pendiente no bloquea por s? sola el desarrollo cient?fico simulado.
-
-- **L?nea operativa:** Linux CI con HTTP simulado ? worker daemon nativo (PCNTL/POSIX, timeout 90 s ante bloqueos HTTP/BD, exclusi?n y recuperaci?n tras terminaci?n abrupta) ? validaci?n en Ubuntu ? ensayo real con autorizaci?n independiente.
-- **L?nea cient?fica:** recuperaci?n de informaci?n mediante File Search ? extracci?n por art?culo ? comparaci?n ? brechas ? s?ntesis ? DOCX e interfaz, respetando selecci?n P3 antes de redacci?n P4 y trazabilidad posterior P5/P6. Definir el alcance y las dependencias de cada incremento antes de implementarlo.
-
-Pendientes operativos obligatorios antes del ensayo real:
-
-- Acreditar salida de PID/descendientes/grupo antes de recuperar; `queue:work --once` no acredita timeout nativo. Verificar duplicados/anticipaciones, m?rgenes reserva/90/105/120 y conservaci?n de estado/evidencia. Cambiar workflows requiere autorizaci?n espec?fica.
-- En Ubuntu: PHP CLI/FPM, almacenamiento persistente, usuarios/permisos, autoridad/c?digo inmutables y diario protegido contra truncado/sustituci?n/rollback; futura supervisi?n systemd, reinicio y backups. CI no sustituye esta validaci?n.
-- Despu?s: autorizaci?n independiente del ensayo real, identidad/acceso/proyecto proveedor y costes, run nuevo y cinco sint?ticos aprobados, emisi?n offline ?nica, custodia A/B y procedimiento de revocaci?n/recuperaci?n. No emitir permisos ni habilitar transporte por anticipado.
-
-Primero, cerrar la revisi?n documental actual; cualquier staging, commit o push requiere autorizaci?n posterior.
+- CI puede medir su PHP CLI/PCNTL/POSIX, daemon/database/PostgreSQL efímero, bloqueos controlados, salida de procesos y conservación de invariantes con fake. Un resultado solo vale para ese runner y escenario.
+- Ubuntu debe repetir las pruebas con su PHP CLI/FPM, carga y latencias reales, usuarios/grupos, filesystem persistente y futura unidad systemd: contención del grupo/cgroup, reinicios/reboot, permisos e inmutabilidad, diario solo anexable, backups y custodia privada de evidencia.
+- CI no certifica systemd, resistencia a procesos que abandonen el grupo, permisos reales ni atributos persistentes del diario. No se configura systemd ni se aprovisiona AWS.
+- Ensayo real: autorización independiente posterior, identidad/proyecto/acceso/costes proveedor, run nuevo y cinco sintéticos aprobados, emisión offline única y custodia A/B. No emitir permisos ni activar transporte por anticipado.
+- La línea científica puede avanzar por incrementos autorizados mediante simulación, respetando dependencias; no se inicia otro incremento en esta entrega.
 
 ## Referencias para consulta focalizada
 
-- [CONTEXTO_MAESTRO](../CONTEXTO_MAESTRO.md): §§2 decisiones, 6 P0–P6, 9 seguridad, 11 fases; leer solo las implicadas.
-- [F1.7](F1_7.md#alcance-y-estado): cierre documental; [F2.1](F2_1.md#estado-y-alcance): viabilidad y límites; [F2.2](F2_2.md#alcance): persistencia de ejecuciones.
-- [F2.3 vigente](F2_3.md#habilitación-acotada-independiente-del-entorno--25-de-noviembre-de-2026): habilitación independiente del entorno; sus decisiones prevalecen sobre propuestas históricas obsoletas.
-- [Frontera Ubuntu](F2_3.md#frontera-de-confianza-y-requisitos-ubuntu-pendientes), [cortes A/B](F2_3.md#cortes-privados-a-y-b), [validación Linux pendiente](F2_3.md#incremento-operativo-linux-pendiente-sin-cambiar-workflows).
-- [Precisión database](F2_3.md#cierre-aprobado-de-nginx-y-precisión-de-la-cola-database): conservar ceilSecond y verificación de plazos. Las fotografías de entrega antiguas del histórico no sustituyen este estado.
+- [CONTEXTO_MAESTRO](../CONTEXTO_MAESTRO.md): decisiones funcionales solo cuando correspondan.
+- [F2.3 vigente](F2_3.md#habilitación-acotada-independiente-del-entorno--25-de-noviembre-de-2026).
+- [Frontera Ubuntu](F2_3.md#frontera-de-confianza-y-requisitos-ubuntu-pendientes), [cortes A/B](F2_3.md#cortes-privados-a-y-b).
+- [Requisitos Linux históricos](F2_3.md#incremento-operativo-linux-pendiente-sin-cambiar-workflows); la autorización actual sí permite modificar el workflow.
+- [Precisión database](F2_3.md#cierre-aprobado-de-nginx-y-precisión-de-la-cola-database).

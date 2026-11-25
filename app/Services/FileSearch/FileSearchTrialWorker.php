@@ -38,6 +38,18 @@ final class FileSearchTrialWorker
         app(FileSearchTrial::class)->assertSignedEnvironment();
     }
 
+    /** Shared by the locked command and the Linux fake-HTTP operational fixture.
+     * @return array<string, int|string>
+     */
+    public function daemonArguments(int $runId): array
+    {
+        $this->assertRun($runId);
+
+        return ['connection' => 'file_search_trial',
+            '--queue' => 'file-search-trial-'.$runId, '--timeout' => 90, '--tries' => 1,
+            '--sleep' => 1, '--max-time' => 10800];
+    }
+
     public function assertJob(AdvanceFileSearchPreparation $job): void
     {
         $this->assertRun($job->runId);

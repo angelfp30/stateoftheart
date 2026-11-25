@@ -25,7 +25,7 @@ class WorkFileSearchTrial extends Command
         try {
             $authorization = FileSearchTrialAuthorization::loadReal();
 
-            return $scope->within($authorization, (string) $this->option('operator'), function (): int {
+            return $scope->within($authorization, (string) $this->option('operator'), function () use ($scope): int {
                 $run = app(FileSearchTrial::class)->runId();
                 $trial = app(FileSearchTrial::class);
                 switch ($this->option('action')) {
@@ -65,9 +65,7 @@ class WorkFileSearchTrial extends Command
                 }
                 FileSearchTrial::entry($run);
 
-                return $this->call('queue:work', ['connection' => 'file_search_trial',
-                    '--queue' => 'file-search-trial-'.$run, '--timeout' => 90, '--tries' => 1,
-                    '--sleep' => 1, '--max-time' => 10800]);
+                return $this->call('queue:work', $scope->daemonArguments($run));
             });
         } catch (Throwable) {
             $this->error('trial_worker_blocked');
