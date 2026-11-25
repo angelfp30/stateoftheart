@@ -15,6 +15,7 @@ final class FileSearchStoreCreation
     public function handle(int $runId): bool
     {
         FileSearchSimulation::assertEnabled();
+        FileSearchTrial::entry($runId);
         $preparation = RunFileSearch::query()->find($runId);
         if ($preparation === null || $preparation->remote_store_name !== null || $preparation->getAttribute('next_action_at') === null
             || ! in_array($preparation->preparation_status->value, ['pending', 'preparing'], true)) {
@@ -31,13 +32,15 @@ final class FileSearchStoreCreation
                 }
                 $claim = $this->admission->claim($owner, $preparation->run_id, $lease);
                 $configuration = AnalysisConfiguration::validate($preparation->run->configuration_snapshot);
-                $gateway = new FileSearchGateway($configuration['indexing_profile']);
+                $gateway = new FileSearchGateway($configuration['indexing_profile'], $preparation->run_id);
                 try {
                     $this->admission->verify($owner, $claim, $lease);
                     FileSearchSimulation::assertEnabled();
+                    FileSearchTrial::entry($preparation->run_id);
                     $this->admission->recordDispatchBarrier($owner, $claim, $lease, authorized: true, simulation: true);
                     $this->admission->verify($owner, $claim, $lease);
                     FileSearchSimulation::assertEnabled();
+                    FileSearchTrial::entry($preparation->run_id);
                 } catch (Throwable) {
                     // A barrier commit may have an unknown local outcome. Never call HTTP
                     // after any commit error, and never interpret that error as rollback.
@@ -86,6 +89,7 @@ final class FileSearchStoreCreation
     public function recover(int $runId, bool $rearm = false): bool
     {
         FileSearchSimulation::assertEnabled();
+        FileSearchTrial::entry($runId);
         try {
             $preparation = RunFileSearch::query()->findOrFail($runId);
             $owner = $preparation->run->project->user;

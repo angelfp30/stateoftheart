@@ -21,6 +21,7 @@ trait PreparesFileSearchDocuments
     /** Explicit C4 activation, or bounded manual recovery. Dispatch happens outside the lock. */
     public function scheduleDocuments(int $runId, bool $recover = false): bool
     {
+        FileSearchTrial::entry($runId);
         FileSearchSimulation::assertDocumentsEnabled();
         if (FileSearchSimulation::inventoryRequested() && $this->inventoryCandidate($runId)) {
             return $this->scheduleInventory($runId, $recover);
@@ -52,7 +53,7 @@ trait PreparesFileSearchDocuments
                     if (! $recover && ($current->operations()->whereNotNull('run_document_id')->exists() || $current->getAttribute('next_action_at') !== null)) {
                         return false;
                     }
-                    $current->forceFill(['next_action_at' => $now->addSeconds(10), 'updated_at' => $now])->save();
+                    $current->forceFill(['next_action_at' => $this->documentContinuationAt($current, $control, $now->addSeconds(10)), 'updated_at' => $now])->save();
 
                     return true;
                 });
@@ -82,6 +83,7 @@ trait PreparesFileSearchDocuments
     /** One pair of upload POSTs, or one follow-up GET. */
     public function advanceDocument(int $runId): bool
     {
+        FileSearchTrial::entry($runId);
         FileSearchSimulation::assertDocumentsEnabled();
         if (FileSearchSimulation::inventoryRequested() && $this->inventoryCandidate($runId)) {
             return $this->advanceInventory($runId);
@@ -109,12 +111,12 @@ trait PreparesFileSearchDocuments
                 }
                 $current = RunFileSearch::query()->findOrFail($runId);
                 $profile = AnalysisConfiguration::validate($current->run->configuration_snapshot)['indexing_profile'];
-                $gateway = new FileSearchGateway($profile);
+                $gateway = new FileSearchGateway($profile, $runId);
                 $received = null;
                 try {
                     $intent = FileSearchOperation::query()->findOrFail($claim->intentId);
                     if ($intent->kind->value === 'start_upload') {
-                        $this->dispatchDocumentBarrier($claim, $lease, $started, 45);
+                        $this->dispatchDocumentBarrier($claim, $lease, $started, FileSearchTrial::requested() ? 65 : 45);
                         $session = $gateway->startUpload($current->remote_store_name, $selected->runDocument->size_snapshot, 'soa-'.$selected->correlation_key);
                         $claim = $this->beginDocumentFinish($claim, $lease);
                         $this->dispatchDocumentBarrier($claim, $lease, $started, 20, wait: true);
@@ -126,7 +128,7 @@ trait PreparesFileSearchDocuments
                             ? $gateway->getOperation($current->remote_store_name, $document->getAttribute('remote_operation_name'))
                             : $gateway->getDocument($current->remote_store_name, $document->getAttribute('remote_document_name'));
                     }
-                    if (app(FileSearchDocumentClock::class)->seconds() - $started >= 55) {
+                    if (app(FileSearchDocumentClock::class)->seconds() - $started >= FileSearchTrial::logicalSeconds()) {
                         throw new FileSearchCoordinationException('document_job_deadline');
                     }
                     $this->resolveDocument($claim, $lease, $received);
@@ -171,6 +173,25 @@ trait PreparesFileSearchDocuments
         }
     }
 
+    private function documentContinuationAt(RunFileSearch $preparation, FileSearchProviderControl $control, ?CarbonImmutable $next): ?CarbonImmutable
+    {
+        if ($next === null || ! FileSearchTrial::requested()) {
+            return $next;
+        }
+        $next = $next->max($control->getAttribute('next_request_at') ?? $next);
+
+        return app(FileSearchTrial::class)->continuationAt($preparation->run_id, $next);
+    }
+
+    /** A moved provider date replaces a due delivery once; early duplicates leave it intact. */
+    private function deferTrialContinuation(RunFileSearch $preparation, FileSearchProviderControl $control, CarbonImmutable $now): void
+    {
+        if (FileSearchTrial::requested()) {
+            $preparation->forceFill(['next_action_at' => $this->documentContinuationAt($preparation, $control, $control->getAttribute('next_request_at')),
+                'updated_at' => $now])->save();
+        }
+    }
+
     /** @return array{AnalysisRun, RunFileSearch, FileSearchProviderControl, CarbonImmutable, array<string, int|null>} */
     private function documentContext(int $runId, FileSearchProviderLease $lease): array
     {
@@ -196,6 +217,11 @@ trait PreparesFileSearchDocuments
         $configuration = AnalysisConfiguration::validate($preparation->run->configuration_snapshot);
         $limits = $configuration['indexing_profile']['limits'];
         $policy = OperationalPolicy::validate($preparation->execution_policy_snapshot);
+        if (FileSearchTrial::requested()) {
+            app(FileSearchTrial::class)->identity($preparation->run_id);
+
+            return $configuration === FileSearchTrial::configuration() && $policy === FileSearchTrial::policy();
+        }
 
         return $limits['connect_timeout_seconds'] === 5 && $limits['request_timeout_seconds'] === 15
             && $policy['min_request_interval_seconds'] === 1 && $policy['max_polls_per_document'] === 12
@@ -227,7 +253,12 @@ trait PreparesFileSearchDocuments
             if ($control->getAttribute('pause_code') === 'provider_quota' && $control->getAttribute('paused_until')?->lte($now)) {
                 $control->forceFill(['pause_code' => null, 'paused_until' => null, 'updated_at' => $now])->save();
             }
-            if ($control->getAttribute('pause_code') !== null || $control->getAttribute('next_request_at')?->gt($now)) {
+            if ($control->getAttribute('pause_code') !== null) {
+                return null;
+            }
+            if ($control->getAttribute('next_request_at')?->gt($now)) {
+                $this->deferTrialContinuation($preparation, $control, $now);
+
                 return null;
             }
             if ($this->documentDeadline($preparation, $document)->lte($now)) {
@@ -246,9 +277,9 @@ trait PreparesFileSearchDocuments
 
                 return null;
             }
-            $expires = $now->addSeconds(self::LEASE_SECONDS)->min($preparation->getAttribute('requested_at')->addSeconds($policy['preparation_window_seconds']));
-            if (55 - (app(FileSearchDocumentClock::class)->seconds() - $started) < ($upload ? 45 : 20)
-                || $now->diffInSeconds($expires, false) < ($upload ? 45 : 20)) {
+            $expires = $now->addSeconds(FileSearchTrial::leaseSeconds())->min($preparation->getAttribute('requested_at')->addSeconds($policy['preparation_window_seconds']));
+            if (FileSearchTrial::logicalSeconds() - (app(FileSearchDocumentClock::class)->seconds() - $started) < ($upload ? (FileSearchTrial::requested() ? 65 : 45) : 20)
+                || $now->diffInSeconds($expires, false) < ($upload ? (FileSearchTrial::requested() ? 65 : 45) : 20)) {
                 $this->stopDocument($preparation, $document, $now, 'document_time_insufficient');
 
                 return null;
@@ -312,11 +343,12 @@ trait PreparesFileSearchDocuments
         if ($wait) {
             $next = RunFileSearch::query()->findOrFail($claim->runId)->providerControl->getAttribute('next_request_at');
             $delay = $this->clock()->diffInSeconds($next, false);
-            if ($delay > 1) {
+            if ($delay > (FileSearchTrial::requested() ? 20 : 1)) {
                 throw new FileSearchCoordinationException('document_rate_limited');
             }
             app(FileSearchDocumentClock::class)->wait(max(0, $delay));
         }
+        FileSearchTrial::entry($claim->runId);
         $this->transaction(function () use ($claim, $lease, $started, $required): void {
             [$preparation, $control, $intent, $document, $now] = $this->ownedDocument($claim, $lease);
             if ($intent->observations()->exists() || $control->getAttribute('pause_code') !== null || $control->getAttribute('next_request_at')?->gt($now)) {
@@ -344,7 +376,7 @@ trait PreparesFileSearchDocuments
     private function documentBudget(RunFileSearch $preparation, RunFileSearchDocument $document, CarbonImmutable $now, float $started, int $required): void
     {
         $deadline = $preparation->getAttribute('lease_expires_at')->min($this->documentDeadline($preparation, $document));
-        if (55 - (app(FileSearchDocumentClock::class)->seconds() - $started) < $required || $now->diffInSeconds($deadline, false) < $required) {
+        if (FileSearchTrial::logicalSeconds() - (app(FileSearchDocumentClock::class)->seconds() - $started) < $required || $now->diffInSeconds($deadline, false) < $required) {
             throw new FileSearchCoordinationException('document_time_insufficient');
         }
     }
@@ -424,7 +456,7 @@ trait PreparesFileSearchDocuments
         }
         if ($preparation->preparation_status->value === 'indexing' && $this->nextDocument($preparation) === null
             && FileSearchSimulation::inventoryRequested()) {
-            $this->initializeInventory($preparation, $now);
+            $this->initializeInventory($preparation, $control, $now);
             $next = $preparation->getAttribute('next_action_at');
         }
         $expires = $preparation->getAttribute('lease_expires_at');
@@ -489,7 +521,7 @@ trait PreparesFileSearchDocuments
                     if (in_array($root->kind->value, ['get_operation', 'get_document'], true)) {
                         if ($last?->state === FileSearchOperationState::Dispatched) {
                             $this->documentObserve($root, 'rejected', $now, 'document_read_result_lost');
-                            $preparation->forceFill(['next_action_at' => $now->addSeconds(10), 'updated_at' => $now])->save();
+                            $preparation->forceFill(['next_action_at' => $this->documentContinuationAt($preparation, $control, $now->addSeconds(10)), 'updated_at' => $now])->save();
                         }
 
                         continue;
@@ -543,7 +575,7 @@ trait PreparesFileSearchDocuments
         $deadline = $preparation->getAttribute('requested_at')->addSeconds($preparation->execution_policy_snapshot['preparation_window_seconds']);
         $start = $document->operations()->where('kind', 'start_upload')->where('state', 'dispatched')->oldest('id')->first();
 
-        return $start === null ? $deadline : $deadline->min(CarbonImmutable::parse($start->created_at)->addSeconds(300));
+        return $start === null ? $deadline : $deadline->min(CarbonImmutable::parse($start->created_at)->addSeconds(FileSearchTrial::requested() ? 600 : 300));
     }
 
     private function stopDocument(RunFileSearch $preparation, RunFileSearchDocument $document, CarbonImmutable $now, string $error): void

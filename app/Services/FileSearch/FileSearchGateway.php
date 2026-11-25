@@ -2,6 +2,7 @@
 
 namespace App\Services\FileSearch;
 
+use App\Models\RunFileSearch;
 use App\Services\Analysis\AnalysisConfiguration;
 use Closure;
 use GuzzleHttp\Psr7\FnStream;
@@ -24,7 +25,7 @@ final class FileSearchGateway
     private readonly object $sessionIssuer;
 
     /** @param array<string, mixed>|null $profile Frozen indexing_profile from a validated v2 run. */
-    public function __construct(#[\SensitiveParameter] ?array $profile = null)
+    public function __construct(#[\SensitiveParameter] ?array $profile = null, private readonly ?int $runId = null)
     {
         try {
             $configuration = AnalysisConfiguration::defaults(2);
@@ -112,6 +113,9 @@ final class FileSearchGateway
         $this->require($stat !== false && $stat['size'] === $session->bytes && ftell($pdf) === 0);
         $signature = fread($pdf, 5);
         $this->require(rewind($pdf) && $signature === '%PDF-');
+        if (FileSearchTrial::requested()) {
+            app(FileSearchTrial::class)->verifyPdf($this->runId, $pdf);
+        }
         $url = $session->consume($this->sessionIssuer);
         $this->require($this->trustedSession($url, $session->store));
         // Unknown size prevents cURL from materializing small bodies. Content-Length is explicit.
@@ -151,6 +155,8 @@ final class FileSearchGateway
     private function enabled(): void
     {
         $this->require(config('file_search.allow_real') === true, FileSearchFailure::Disabled);
+        // No live File Search transport is implemented by this increment, even if misconfigured.
+        $this->require(app()->environment('testing') && Http::preventingStrayRequests(), FileSearchFailure::Disabled);
         $this->require(OperationalPolicy::validProjectKey(config('file_search.provider_project_key')));
         $key = config('file_search.api_key');
         $this->require(is_string($key) && preg_match('/\A[\x21-\x7e]{8,256}\z/', $key) === 1);
@@ -162,12 +168,18 @@ final class FileSearchGateway
     private function send(string $method, #[\SensitiveParameter] string $path, #[\SensitiveParameter] array $data = [], array $headers = [], #[\SensitiveParameter] ?StreamInterface $body = null): Response
     {
         $this->enabled();
+        $this->require(! Http::createPendingRequest()->isAllowedRequestUrl(self::HOST.$path), FileSearchFailure::Disabled);
         if (FileSearchSimulation::documentsRequested()) {
             FileSearchSimulation::assertDocumentsEnabled();
-            $this->require(! Http::createPendingRequest()->isAllowedRequestUrl(self::HOST.$path), FileSearchFailure::Disabled);
         }
         $mutating = $method !== 'GET';
         $limit = $this->profile['limits']['max_response_bytes'];
+        $policy = $this->runId === null ? null : RunFileSearch::query()->find($this->runId)?->execution_policy_snapshot;
+        $trial = FileSearchTrial::requested() || FileSearchTrial::artifactExists()
+            || ($policy !== null && OperationalPolicy::validate($policy) === FileSearchTrial::policy());
+        if ($trial) {
+            app(FileSearchTrial::class)->beforeTransport($this->runId, $method, $path, $this->profile, $data, $headers);
+        }
         try {
             $request = Http::withHeaders(['x-goog-api-key' => config('file_search.api_key'), 'Accept-Encoding' => 'identity', ...$headers])
                 ->acceptJson()->connectTimeout($this->profile['limits']['connect_timeout_seconds'])
@@ -200,6 +212,10 @@ final class FileSearchGateway
                 }
             }
             throw new FileSearchException(FileSearchFailure::Transport, $mutating);
+        } finally {
+            if ($trial && $this->runId !== null) {
+                app(FileSearchTrial::class)->responseEnded($this->runId);
+            }
         }
         $this->require(strlen($response->body()) <= $limit, FileSearchFailure::ResponseLimit, $mutating);
         $this->require(in_array(strtolower($response->header('Content-Encoding')), ['', 'identity'], true), FileSearchFailure::MalformedResponse, $mutating);

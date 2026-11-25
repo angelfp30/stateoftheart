@@ -51,6 +51,7 @@ final class LocalPreparationWork
     /** Return true only when a due local scheduling request was recovered/acknowledged. */
     public function handle(int $runId, bool $recover = false): bool
     {
+        FileSearchTrial::entry($runId);
         $run = AnalysisRun::query()->find($runId);
         if ($run === null) {
             return false;

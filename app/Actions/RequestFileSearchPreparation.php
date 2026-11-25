@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\Analysis\AnalysisConfiguration;
 use App\Services\Documents\DocumentFiles;
 use App\Services\Documents\ProjectFileLock;
+use App\Services\FileSearch\FileSearchTrial;
 use App\Services\FileSearch\LocalPreparationWork;
 use App\Services\FileSearch\OperationalPolicy;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -35,6 +36,7 @@ class RequestFileSearchPreparation
         $run = AnalysisRun::query()->findOrFail($run->id);
         Gate::forUser($user)->authorize('create', [RunFileSearch::class, $run]);
         LocalPreparationWork::configuration($run);
+        FileSearchTrial::entry($run->id);
         $key = config('file_search.provider_project_key');
         $policy = OperationalPolicy::configured($key, config('file_search.operational_policy'));
 

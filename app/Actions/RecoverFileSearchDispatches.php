@@ -7,6 +7,7 @@ use App\Services\FileSearch\FileSearchAdmission;
 use App\Services\FileSearch\FileSearchDocumentClock;
 use App\Services\FileSearch\FileSearchSimulation;
 use App\Services\FileSearch\FileSearchStoreCreation;
+use App\Services\FileSearch\FileSearchTrial;
 use App\Services\FileSearch\LocalPreparationWork;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -23,13 +24,16 @@ class RecoverFileSearchDispatches
         if (DB::transactionLevel() !== 0) {
             throw new LogicException('Dispatch recovery requires independent transactions.');
         }
+        if (FileSearchTrial::requested()) {
+            FileSearchTrial::entry(app(FileSearchTrial::class)->runId());
+        }
         if (FileSearchSimulation::requested()) {
             FileSearchSimulation::assertEnabled();
             $documents = FileSearchSimulation::documentsRequested();
             if ($documents) {
                 FileSearchSimulation::assertDocumentsEnabled();
             }
-            $ids = RunFileSearch::query()->whereNotNull('requested_at')
+            $ids = RunFileSearch::query()->when(FileSearchTrial::requested(), fn ($q) => $q->whereKey(app(FileSearchTrial::class)->runId()))->whereNotNull('requested_at')
                 ->where(function ($query) use ($documents) {
                     $query->whereNull('remote_store_name');
                     if ($documents) {
@@ -50,10 +54,10 @@ class RecoverFileSearchDispatches
                         // This candidate is revalidated under physical and row locks.
                         $query->orWhere(fn (Builder $handoff) => $handoff->where('preparation_status', 'preparing')->whereNotNull('remote_store_name')
                             ->whereNull('next_action_at')->whereNull('lease_token')
-                            ->where('execution_policy_snapshot->min_request_interval_seconds', 1)
+                            ->where('execution_policy_snapshot->min_request_interval_seconds', FileSearchTrial::requested() ? 20 : 1)
                             ->where('execution_policy_snapshot->max_polls_per_document', 12)
-                            ->where('execution_policy_snapshot->document_window_seconds', 300)
-                            ->whereIn('execution_policy_snapshot->preparation_window_seconds', FileSearchSimulation::inventoryRequested() ? [1800, 3600] : [1800])
+                            ->where('execution_policy_snapshot->document_window_seconds', FileSearchTrial::requested() ? 600 : 300)
+                            ->whereIn('execution_policy_snapshot->preparation_window_seconds', FileSearchTrial::requested() ? [7200] : (FileSearchSimulation::inventoryRequested() ? [1800, 3600] : [1800]))
                             ->whereHas('run', fn ($run) => $run->where('configuration_snapshot->indexing_profile->limits->connect_timeout_seconds', 5)
                                 ->where('configuration_snapshot->indexing_profile->limits->request_timeout_seconds', 15))
                             ->whereDoesntHave('documents', fn ($document) => $document->where('status', '!=', 'pending'))
@@ -72,7 +76,7 @@ class RecoverFileSearchDispatches
         if ($rearmUnstarted) {
             throw new LogicException('Manual rearming requires the authorized testing-only C3 flow.');
         }
-        $ids = RunFileSearch::query()->whereNotNull('requested_at')->where('preparation_status', 'pending')
+        $ids = RunFileSearch::query()->when(FileSearchTrial::requested(), fn ($q) => $q->whereKey(app(FileSearchTrial::class)->runId()))->whereNotNull('requested_at')->where('preparation_status', 'pending')
             ->where('cleanup_status', 'not_requested')->whereNull('lease_token')->whereNull('remote_store_name')
             ->where('next_action_at', '<=', now())->orderBy('next_action_at')->orderBy('run_id')->limit($limit)->pluck('run_id');
         $recovered = 0;

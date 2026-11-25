@@ -80,7 +80,7 @@ trait VerifiesFileSearchInventory
     }
 
     /** Called in the last activation's transaction, before its permit is released. */
-    private function initializeInventory(RunFileSearch $preparation, CarbonImmutable $now): void
+    private function initializeInventory(RunFileSearch $preparation, FileSearchProviderControl $control, CarbonImmutable $now): void
     {
         FileSearchSimulation::assertInventoryEnabled();
         if ($preparation->getRawOriginal('verification_checkpoint') === null) {
@@ -90,7 +90,7 @@ trait VerifiesFileSearchInventory
                 'seen_page_token_hashes' => [], 'page_count' => 0, 'last_checked_at' => null,
             ]]);
         }
-        $preparation->forceFill(['next_action_at' => $now->addSecond(), 'updated_at' => $now]);
+        $preparation->forceFill(['next_action_at' => $this->documentContinuationAt($preparation, $control, $now->addSecond()), 'updated_at' => $now]);
     }
 
     private function stopInventory(RunFileSearch $preparation, CarbonImmutable $now, string $code): void
@@ -101,6 +101,7 @@ trait VerifiesFileSearchInventory
 
     public function scheduleInventory(int $runId, bool $recover = false): bool
     {
+        FileSearchTrial::entry($runId);
         FileSearchSimulation::assertInventoryEnabled();
         $reference = RunFileSearch::query()->findOrFail($runId);
         try {
@@ -116,9 +117,9 @@ trait VerifiesFileSearchInventory
                         || ($recover && ! $recovered && $preparation->getAttribute('next_action_at')?->gt($now))) {
                         return false;
                     }
-                    $this->initializeInventory($preparation, $now);
+                    $this->initializeInventory($preparation, $control, $now);
                     if ($recovered) {
-                        $preparation->forceFill(['next_action_at' => $now->addSeconds(10)]);
+                        $preparation->forceFill(['next_action_at' => $this->documentContinuationAt($preparation, $control, $now->addSeconds(10))]);
                     }
                     $preparation->save();
 
@@ -159,7 +160,7 @@ trait VerifiesFileSearchInventory
             + self::INVENTORY_LOST_READ_MARGIN - $lost;
         // Full logical job (55 s) plus the longest continuation delay (10 s).
         $deadline = $preparation->getAttribute('requested_at')->addSeconds($policy['preparation_window_seconds']);
-        if ($now->diffInSeconds($deadline, false) < $remaining * 65) {
+        if ($now->diffInSeconds($deadline, false) < $remaining * (FileSearchTrial::requested() ? 100 : 65)) {
             throw new FileSearchCoordinationException('verification_window_exhausted');
         }
         $prepared = (int) $preparation->operations()->whereNull('intent_id')
@@ -170,6 +171,7 @@ trait VerifiesFileSearchInventory
 
     public function advanceInventory(int $runId): bool
     {
+        FileSearchTrial::entry($runId);
         FileSearchSimulation::assertInventoryEnabled();
         $reference = RunFileSearch::query()->findOrFail($runId);
         if ($reference->preparation_status->value !== 'indexing' || $reference->getAttribute('next_action_at') === null) {
@@ -189,7 +191,12 @@ trait VerifiesFileSearchInventory
                     if ($control->getAttribute('pause_code') === 'provider_quota' && $control->getAttribute('paused_until')?->lte($now)) {
                         $control->forceFill(['pause_code' => null, 'paused_until' => null, 'updated_at' => $now])->save();
                     }
-                    if ($control->getAttribute('pause_code') !== null || $control->getAttribute('next_request_at')?->gt($now)) {
+                    if ($control->getAttribute('pause_code') !== null) {
+                        return null;
+                    }
+                    if ($control->getAttribute('next_request_at')?->gt($now)) {
+                        $this->deferTrialContinuation($preparation, $control, $now);
+
                         return null;
                     }
                     try {
@@ -226,7 +233,7 @@ trait VerifiesFileSearchInventory
                             'remote_resource_name' => $preparation->remote_store_name, 'request_fingerprint' => $fingerprint, 'created_at' => $now])->save();
                     }
                     $token = (string) Str::uuid();
-                    $preparation->forceFill(['lease_token' => $token, 'lease_expires_at' => $now->addSeconds(self::LEASE_SECONDS)
+                    $preparation->forceFill(['lease_token' => $token, 'lease_expires_at' => $now->addSeconds(FileSearchTrial::leaseSeconds())
                         ->min($preparation->getAttribute('requested_at')->addSeconds($policy['preparation_window_seconds'])), 'updated_at' => $now])->save();
                     $control->forceFill(['busy_run_id' => $runId, 'busy_intent_id' => $intent->id, 'busy_token' => $token, 'busy_since' => $now, 'updated_at' => $now])->save();
 
@@ -247,7 +254,7 @@ trait VerifiesFileSearchInventory
                     $this->transaction(fn () => $this->ownedInventory($claim, $lease, $started));
                     $preparation = RunFileSearch::query()->findOrFail($runId);
                     $checkpoint = $preparation->getAttribute('verification_checkpoint');
-                    $gateway = new FileSearchGateway(AnalysisConfiguration::validate($preparation->run->configuration_snapshot)['indexing_profile']);
+                    $gateway = new FileSearchGateway(AnalysisConfiguration::validate($preparation->run->configuration_snapshot)['indexing_profile'], $runId);
                     $received = $checkpoint['phase'] === 'store' ? $gateway->getStore($preparation->remote_store_name)
                         : $gateway->listDocuments($preparation->remote_store_name, 20, $checkpoint['next_page_token']);
                     $this->resolveInventory($claim, $lease, $started, $received);
@@ -288,7 +295,7 @@ trait VerifiesFileSearchInventory
             || $intent->run_id !== $claim->runId || $intent->intent_id !== null || $intent->run_document_id !== null
             || ! in_array($intent->kind->value, ['get_store', 'list_documents'], true)
             || $intent->getAttribute('request_fingerprint') !== VerificationCheckpoint::fingerprint($preparation, $preparation->getAttribute('verification_checkpoint'))
-            || app(FileSearchDocumentClock::class)->seconds() - $started > 35
+            || app(FileSearchDocumentClock::class)->seconds() - $started > FileSearchTrial::logicalSeconds() - 20
             || $now->diffInSeconds($preparation->getAttribute('lease_expires_at'), false) < 20) {
             throw new FileSearchCoordinationException('verification_stale_claim');
         }
@@ -353,7 +360,7 @@ trait VerifiesFileSearchInventory
             $expires = $preparation->getAttribute('lease_expires_at');
             $this->clearPermit($preparation, $control, $now, $complete ? null : $now->addSecond());
             $this->locks->assertHeld($preparation->getAttribute('provider_project_key'), $lease);
-            if ($expires->lte($this->clock()) || app(FileSearchDocumentClock::class)->seconds() - $started >= 55) {
+            if ($expires->lte($this->clock()) || app(FileSearchDocumentClock::class)->seconds() - $started >= FileSearchTrial::logicalSeconds()) {
                 throw new FileSearchCoordinationException('verification_stale_claim');
             }
         });
@@ -424,7 +431,7 @@ trait VerifiesFileSearchInventory
             $this->clearPermit($preparation, $control, $now, $now->addSeconds(10));
             $recovered = true;
         } elseif ($recovered) {
-            $preparation->forceFill(['next_action_at' => $now->addSeconds(10), 'updated_at' => $now])->save();
+            $preparation->forceFill(['next_action_at' => $this->documentContinuationAt($preparation, $control, $now->addSeconds(10)), 'updated_at' => $now])->save();
         }
 
         return $recovered;

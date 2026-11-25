@@ -5,6 +5,8 @@ use App\Services\FileSearch\OperationalPolicy;
 return [
     // B supplies a transport contract, but real requests still require future authorization.
     'allow_real' => false,
+    // Permission rehearsal only. No environment variable and no live issuer.
+    'simulate_trial' => false,
     // Explicit in-memory opt-in for C3 tests; never read from the environment.
     'simulate_store_creation' => false,
     // C4 opt-in is testing-only and never inherited by the closed C3 flow.

@@ -23,6 +23,7 @@ trait CleansFileSearch
         FileSearchSimulation::assertCleanupEnabled();
         $reference = RunFileSearch::query()->findOrFail($runId);
         Gate::forUser($user)->authorize('cleanup', $reference);
+        FileSearchTrial::entry($runId, cleanup: true);
         $started = app(FileSearchDocumentClock::class)->seconds();
 
         return $this->locks->exclusive((string) $reference->getAttribute('provider_project_key'), function ($lease) use ($user, $runId, $resume, $documentConsent, $started): string {
@@ -120,7 +121,7 @@ trait CleansFileSearch
                     }
                 }
                 $token = (string) Str::uuid();
-                $preparation->forceFill(['lease_token' => $token, 'lease_expires_at' => $now->addSeconds(self::LEASE_SECONDS), 'updated_at' => $now])->save();
+                $preparation->forceFill(['lease_token' => $token, 'lease_expires_at' => $now->addSeconds(FileSearchTrial::leaseSeconds()), 'updated_at' => $now])->save();
                 $control->forceFill(['busy_run_id' => $runId, 'busy_intent_id' => $intent->id, 'busy_token' => $token, 'busy_since' => $now, 'updated_at' => $now])->save();
 
                 return new FileSearchClaim($runId, $intent->id, $token);
@@ -141,7 +142,7 @@ trait CleansFileSearch
                 // A failed/ambiguous barrier commit never reaches HTTP.
                 [$preparation, , $intent] = $this->transaction(fn () => $this->ownedCleanup($user, $claim, $lease, $started, sending: true));
                 $checkpoint = $this->cleanupCheckpoint($preparation);
-                $gateway = new FileSearchGateway(AnalysisConfiguration::validate($preparation->run->configuration_snapshot)['indexing_profile']);
+                $gateway = new FileSearchGateway(AnalysisConfiguration::validate($preparation->run->configuration_snapshot)['indexing_profile'], $runId);
                 $resource = $intent->getAttribute('remote_resource_name');
                 $result = null;
                 if ($intent->kind->value === 'delete_document') {
@@ -187,6 +188,10 @@ trait CleansFileSearch
     private function cleanupOutcome(int $runId): string
     {
         $status = RunFileSearch::query()->findOrFail($runId)->cleanup_status;
+        if ($status === FileSearchCleanupStatus::Completed && FileSearchTrial::requested()) {
+            // Only after the canonical absence checkpoint has committed. Never grant another send.
+            app(FileSearchTrial::class)->revoke($runId);
+        }
 
         return $status === FileSearchCleanupStatus::Running ? 'advanced' : $status->value;
     }
@@ -324,8 +329,8 @@ trait CleansFileSearch
         $required = $sending ? AnalysisConfiguration::validate($preparation->run->configuration_snapshot)['indexing_profile']['limits']['request_timeout_seconds'] + 5 : 0;
         if (! $claim->owns($preparation, $control) || $preparation->cleanup_status !== FileSearchCleanupStatus::Running
             || $preparation->getAttribute('lease_expires_at')->lte($now)
-            || app(FileSearchDocumentClock::class)->seconds() - $started >= 55
-            || ($sending && (55 - (app(FileSearchDocumentClock::class)->seconds() - $started) < $required
+            || app(FileSearchDocumentClock::class)->seconds() - $started >= FileSearchTrial::logicalSeconds()
+            || ($sending && (FileSearchTrial::logicalSeconds() - (app(FileSearchDocumentClock::class)->seconds() - $started) < $required
                 || $now->diffInSeconds($preparation->getAttribute('lease_expires_at'), false) < $required))
             || $intent->getAttribute('request_fingerprint') !== $this->cleanupRequestFingerprint($preparation, $checkpoint, $user, $kind, $resource)
             || ! $this->cleanupPauseAllows($preparation, $control, $checkpoint, $kind, $resource, $intent->id)) {
@@ -416,7 +421,7 @@ trait CleansFileSearch
             // Event handlers or a revoked lease must not publish a stale result.
             [$fresh, $freshControl, $instant] = $this->cleanupContext($user, $claim->runId, $lease);
             if (! $claim->owns($fresh, $freshControl) || $fresh->getAttribute('lease_expires_at')->lte($instant)
-                || app(FileSearchDocumentClock::class)->seconds() - $started >= 55) {
+                || app(FileSearchDocumentClock::class)->seconds() - $started >= FileSearchTrial::logicalSeconds()) {
                 throw new FileSearchCoordinationException('cleanup_stale_claim');
             }
             $base = $preparation->getAttribute('verification_checkpoint');

@@ -32,6 +32,8 @@ final class FileSearchAdmission
 
     public function claim(#[\SensitiveParameter] User $user, int $runId, #[\SensitiveParameter] FileSearchProviderLease $lease): FileSearchClaim
     {
+        FileSearchTrial::entry($runId);
+
         return $this->transaction(function () use ($user, $runId, $lease): FileSearchClaim {
             [$run, $preparation, $control, $now, $policy] = $this->locked($user, $runId, $lease);
             if ($control->getAttribute('busy_token') !== null || $preparation->getAttribute('lease_token') !== null) {
@@ -57,7 +59,7 @@ final class FileSearchAdmission
                 ])->save();
             }
             $token = (string) Str::uuid();
-            $expires = $now->addSeconds(self::LEASE_SECONDS)->min($preparation->getAttribute('requested_at')->addSeconds($policy['preparation_window_seconds']));
+            $expires = $now->addSeconds(FileSearchTrial::leaseSeconds())->min($preparation->getAttribute('requested_at')->addSeconds($policy['preparation_window_seconds']));
             $preparation->forceFill([
                 'lease_token' => $token, 'lease_expires_at' => $expires, 'preparation_status' => 'preparing',
                 'next_action_at' => $preparation->getAttribute('next_action_at')->max($expires), 'updated_at' => $now,
@@ -84,6 +86,7 @@ final class FileSearchAdmission
     /** The barrier is committed before the caller may invoke the testing-only gateway. */
     public function recordDispatchBarrier(#[\SensitiveParameter] User $user, #[\SensitiveParameter] FileSearchClaim $claim, #[\SensitiveParameter] FileSearchProviderLease $lease, bool $authorized = false, bool $simulation = false): void
     {
+        FileSearchTrial::entry($claim->runId);
         if ($simulation) {
             FileSearchSimulation::assertEnabled();
         }
@@ -233,6 +236,9 @@ final class FileSearchAdmission
 
     private function clearPermit(#[\SensitiveParameter] RunFileSearch $preparation, #[\SensitiveParameter] FileSearchProviderControl $control, CarbonImmutable $now, ?CarbonImmutable $next): void
     {
+        if ($preparation->remote_store_name !== null && $preparation->cleanup_status->value === 'not_requested') {
+            $next = $this->documentContinuationAt($preparation, $control, $next);
+        }
         $control->forceFill(['busy_run_id' => null, 'busy_intent_id' => null, 'busy_token' => null, 'busy_since' => null, 'updated_at' => $now])->save();
         $preparation->forceFill(['lease_token' => null, 'lease_expires_at' => null, 'next_action_at' => $next, 'updated_at' => $now])->save();
     }
@@ -307,6 +313,9 @@ final class FileSearchAdmission
     /** @return array{AnalysisRun, RunFileSearch, FileSearchProviderControl, CarbonImmutable, array<string, int|null>} */
     private function locked(#[\SensitiveParameter] User $user, int $runId, #[\SensitiveParameter] FileSearchProviderLease $lease, bool $admission = true, bool $recovery = false, bool $documents = false, bool $verification = false): array
     {
+        if (FileSearchTrial::requested() || FileSearchTrial::artifactExists()) {
+            app(FileSearchTrial::class)->identity($runId);
+        }
         $reference = AnalysisRun::query()->findOrFail($runId);
         // Fail before SQL row locks if the caller does not own the physical scope.
         Gate::forUser($user)->authorize('view', $reference);
@@ -421,6 +430,9 @@ final class FileSearchAdmission
         }
         if ($windowUsed + $additional > $policy['max_requests_per_window'] - $policy['cleanup_request_reserve']
             || $preparationUsed + $additional > $policy['max_requests_per_preparation']) {
+            if (FileSearchTrial::requested()) {
+                app(FileSearchTrial::class)->stopPreparation($runId);
+            }
             throw new FileSearchCoordinationException('capacity');
         }
     }

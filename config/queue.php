@@ -31,6 +31,12 @@ return [
 
     'connections' => [
 
+        // Existing database queue, exclusively for the guarded testing-only trial.
+        'file_search_trial_simulation' => [
+            'driver' => 'database', 'connection' => null, 'table' => 'jobs',
+            'queue' => 'file-search-trial-simulation', 'retry_after' => 120, 'after_commit' => true,
+        ],
+
         'sync' => [
             'driver' => 'sync',
         ],

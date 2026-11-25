@@ -20,7 +20,7 @@ class FileSearchDocumentClock
 
     public function wait(float $seconds): void
     {
-        if ($seconds > 0 && $seconds <= 1) {
+        if ($seconds > 0 && $seconds <= (FileSearchTrial::requested() ? 20 : 1)) {
             usleep((int) ceil($seconds * 1_000_000));
         }
     }
