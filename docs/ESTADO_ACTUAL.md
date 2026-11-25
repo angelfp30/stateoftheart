@@ -5,9 +5,9 @@ Actualizado: 25 de noviembre de 2026.
 
 ## Último hito y evidencia recibida
 
-- HEAD de partida de esta investigación: `e71d1184efcacc563cceb213a0076bf79ef896d7` (formato Markdown y comprobación en la skill).
-- Preparación de la suite operativa Linux: `c19734e`. El responsable aporta su primera ejecución en Actions: **30 aprobadas, 12 fallidas y 1106 aserciones**, 646,10 s. Linux no está aprobado.
-- El registro adjunto no incluye SHA ni los artefactos JSON/JUnit del runner; no se atribuyen mediciones individuales que no aparecen en él.
+- HEAD de partida: `438f7acaa6ab282871cac58de8c2b813b0e3722a`, correcciones B/C y documentación del bloqueo A.
+- El responsable informa la segunda ejecución de Actions: **39 aprobadas, 3 fallidas y 1257 aserciones**. B y C completamente resueltos; A conserva sus tres bloqueos conocidos. Linux no está aprobado.
+- La primera ejecución obtuvo 30/12 y 1106 aserciones; permanece en el histórico. Para esta segunda ejecución se recibe el resultado resumido, sin nuevo log, SHA del runner ni mediciones individuales.
 
 ## Funcionalidades implementadas
 
@@ -28,25 +28,27 @@ Actualizado: 25 de noviembre de 2026.
 - Se conservan ceilSecond, comprobaciones posteriores de elegibilidad, sesión de subida en el mismo proceso y aislamiento de cola/contexto por run.
 - Inmutabilidad de código/autoridad y protección del diario contra truncado/sustitución/rollback siguen pendientes de permisos efectivos en Ubuntu.
 
-## Incremento actual: investigación focalizada del primer CI Linux
+## Incremento actual: separar conformidad Linux del CI funcional
 
-- Alcance autorizado: causas y correcciones mínimas de A/B/C, regresiones locales pertinentes y documentación. Sin staging, commit, push ni otro incremento.
-- **A, tres bloqueos operativos pendientes:** `failure-db-lock`, `query-db-lock` y `http-timeout-descendants`. Los dos primeros no terminaron el PID dentro de 95 s; el tercero dejó descendientes ejecutables. `http-timeout` aprobó. PCNTL/POSIX disponibles no garantizan interrupción efectiva de SQL ni terminación del árbol.
-- El Worker nativo registra el fallo mediante BD antes de `kill()` y este mata solo su propio PID. No se modifican producción, tiempos ni las aserciones estrictas de A; no se añade runner o supervisor.
-- **B, seis errores de prueba:** márgenes reales y cinco cortes C3 consultaban la raíz más antigua por `ORDER BY id ASC, id DESC`. Ahora seleccionan la raíz única de create_store y su última observación `uncertain`; la raíz permanece `prepared`.
-- El intento posterior de envío debe lanzar `trial_cleanup_only`. La prueba exige el diario intacto tras recuperar y, tras el rechazo, exactamente un anexo de cambio de fase, sin alterar autoridad, consumos ni fin de respuesta.
-- **C, tres errores del hook:** `finish_upload` × `before-journal`, `after-journal`, `response-received`. La intención prepared de finish activaba el hook durante start_upload. El hook compartido de pruebas sigue ahora el despacho efectivo; se conservan las cuentas y los presupuestos originales.
-- Los 42 casos operativos y el workflow permanecen activos, sin skips nuevos ni tolerancia de fallos. Pendiente volver a ejecutarlos en CI; no se anticipa un resultado verde.
-- Datasets, demostración y evidencia: [investigación del primer CI](F2_3.md#investigación-focalizada-del-primer-ci-linux--25-de-noviembre-de-2026).
+- Alcance autorizado: workflows y documentación; staging y commit local autorizados tras comprobaciones satisfactorias, sin push. No se repiten pruebas ni se investiga A otra vez.
+- `.github/workflows/tests.yml` conserva el workflow tests, job ci, preparación, build y todas las comprobaciones funcionales de `composer ci:check`.
+- `.github/workflows/file-search-linux-operational.yml` ejecuta únicamente la conformidad operativa, con entorno/preparación propios y check `File Search Linux operational conformance`. Disparadores: workflow_dispatch y PR/push a main filtrados por rutas operativas y dependencias compartidas; sin dependencia del resultado funcional.
+- Conserva los 42 casos, aserciones, prerrequisitos PCNTL/POSIX, daemon nativo, PostgreSQL testing, HTTP fake, timeout de paso 40 min, rechazo de skips/incompletas y evidencias saneadas con retención de siete días. Cada workflow dispone de su propio runner y BD efímera.
+- No hay continue-on-error, nuevos skips ni exclusiones. Los tres fallos de A siguen fallando el workflow operativo.
+- **A pendiente Ubuntu:** `failure-db-lock`, `query-db-lock` y `http-timeout-descendants`. Se conservan sus requisitos estrictos 90/105/120 y la investigación previa; B/C no requieren nuevas correcciones.
+- La conformidad operativa completa sigue siendo requisito obligatorio, además de la frontera Ubuntu y autorización independiente, para habilitar transporte real. CI funcional verde no acredita esa conformidad.
+- Implicaciones para checks requeridos: ci conserva identidad, pero ya no incluye Linux. El nuevo check es distinto; si solo ci era obligatorio, no protege por sí solo la puerta operativa. Revisar la selección efectiva en GitHub corresponde al responsable; no se consultan ni modifican políticas.
+- Los mismos paths en PR/push cubren File Search, configuración de AnalysisRun, admisión, modelos/políticas y almacenamiento compartidos, bootstrap/config/BD, fixtures/guardas y dependencias/build. Documentación, UI y servicios científicos ajenos a esas dependencias no activan Linux; la lista vive en el workflow y debe actualizarse si cambian las dependencias.
+- Si el check Linux filtrado fuera requerido para todo PR, GitHub puede dejarlo Pending en cambios sin coincidencia; una ejecución manual no sustituye el contexto de PR. Implicación documentada, sin comprobar ni cambiar políticas remotas y sin añadir checks de éxito artificial.
+- El disparo manual requiere el workflow en la rama predeterminada y no sustituye necesariamente los checks requeridos de PR. Se mantienen disparadores automáticos de PR/push; detalle y fuentes en el histórico.
+- Evidencia y separación: [segundo CI y workflows independientes](F2_3.md#segundo-ci-linux-y-separación-del-workflow-operativo--25-de-noviembre-de-2026).
 
 ## Comprobaciones y límites
 
-- C: **6 regresiones / 87 aserciones** aprobadas; mismos hooks de la fixture Linux, PostgreSQL testing y HTTP fake. Antes del arreglo reproducían tres fallos de objetivo incorrecto.
-- B: **3 regresiones / 99 aserciones** aprobadas, con consumo 0/1/1 antes de recuperación, raíz/observación correctas, rechazo del replay y anexo exacto del diario.
-- Son selecciones complementarias; el detalle de ejecuciones y comprobaciones está en el histórico. No acreditan señales, terminación ni márgenes reales Linux.
-- Se reutilizan las 37 pruebas firmadas / 450 aserciones y las tres fixtures / 54 aserciones previamente aprobadas; no se repiten suites funcionales ajenas al cambio.
-- El caso de márgenes reales abortó en B: el tramo posterior de redelivery a 120 s todavía no tiene evidencia efectiva de ese CI.
-- Transporte real y aprobación Linux siguen bloqueados hasta resolver y validar A, completar CI y satisfacer la frontera Ubuntu.
+- Resultado operativo vigente comunicado: **39/42 aprobadas, 3 fallidas, 1257 aserciones**; B/C resueltos, incluida la prueba de márgenes que antes abortaba. No se dispone de mediciones detalladas de esta ejecución.
+- Se reutilizan las validaciones previas de código, fixtures y regresiones; ninguna suite PHP/frontend ni los 42 casos se ejecuta localmente en este incremento.
+- La validación se limita a YAML y comparación estructural de workflows, conservación de comandos/evidencias, formato Markdown, enlaces y diff. La ejecución del workflow separado queda pendiente de publicación y revisión en Actions.
+- Transporte real y aprobación Linux siguen bloqueados hasta resolver y validar A, completar conformidad operativa y satisfacer la frontera Ubuntu.
 
 ## Frontera CI / Ubuntu
 

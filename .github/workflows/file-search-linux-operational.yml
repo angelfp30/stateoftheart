@@ -1,0 +1,206 @@
+name: file-search-linux-operational
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/file-search-linux-operational.yml'
+      - '.github/actions/**'
+      - 'app/Services/FileSearch/**'
+      - 'app/Services/Analysis/AnalysisConfiguration.php'
+      - 'app/Services/Documents/**'
+      - 'app/Actions/*FileSearch*.php'
+      - 'app/Actions/CreateAnalysisRun.php'
+      - 'app/Jobs/AdvanceFileSearchPreparation.php'
+      - 'app/Console/Commands/*FileSearch*.php'
+      - 'app/Models/*FileSearch*.php'
+      - 'app/Models/AnalysisRun.php'
+      - 'app/Models/RunDocument.php'
+      - 'app/Models/Document.php'
+      - 'app/Models/Project.php'
+      - 'app/Models/User.php'
+      - 'app/Enums/FileSearch*.php'
+      - 'app/Enums/AnalysisRunStatus.php'
+      - 'app/Enums/DocumentStatus.php'
+      - 'app/Enums/PdfStructureStatus.php'
+      - 'app/Enums/ProjectStatus.php'
+      - 'app/Enums/TextDiagnostic.php'
+      - 'app/Policies/*FileSearch*.php'
+      - 'app/Policies/AnalysisRunPolicy.php'
+      - 'app/Policies/DocumentPolicy.php'
+      - 'app/Policies/ProjectPolicy.php'
+      - 'app/Providers/**'
+      - 'app/Support/**'
+      - 'bootstrap/**'
+      - 'config/**'
+      - 'database/**'
+      - 'routes/console.php'
+      - 'artisan'
+      - 'tests/OperationalLinux/**'
+      - 'tests/Support/**'
+      - 'tests/Concurrency/FileSearchLinuxFixturesTest.php'
+      - 'tests/bootstrap.php'
+      - 'tests/Pest.php'
+      - 'tests/TestCase.php'
+      - 'tests/testing.env.example'
+      - 'phpunit.xml'
+      - 'composer.json'
+      - 'composer.lock'
+      - 'tools/apply_pdfparser_patch.php'
+      - 'patches/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'pnpm-workspace.yaml'
+      - 'vite.config.*'
+      - 'tsconfig.json'
+      - '.npmrc'
+      - '.node-version'
+      - '.nvmrc'
+      - '.gitattributes'
+  pull_request:
+    paths:
+      - '.github/workflows/file-search-linux-operational.yml'
+      - '.github/actions/**'
+      - 'app/Services/FileSearch/**'
+      - 'app/Services/Analysis/AnalysisConfiguration.php'
+      - 'app/Services/Documents/**'
+      - 'app/Actions/*FileSearch*.php'
+      - 'app/Actions/CreateAnalysisRun.php'
+      - 'app/Jobs/AdvanceFileSearchPreparation.php'
+      - 'app/Console/Commands/*FileSearch*.php'
+      - 'app/Models/*FileSearch*.php'
+      - 'app/Models/AnalysisRun.php'
+      - 'app/Models/RunDocument.php'
+      - 'app/Models/Document.php'
+      - 'app/Models/Project.php'
+      - 'app/Models/User.php'
+      - 'app/Enums/FileSearch*.php'
+      - 'app/Enums/AnalysisRunStatus.php'
+      - 'app/Enums/DocumentStatus.php'
+      - 'app/Enums/PdfStructureStatus.php'
+      - 'app/Enums/ProjectStatus.php'
+      - 'app/Enums/TextDiagnostic.php'
+      - 'app/Policies/*FileSearch*.php'
+      - 'app/Policies/AnalysisRunPolicy.php'
+      - 'app/Policies/DocumentPolicy.php'
+      - 'app/Policies/ProjectPolicy.php'
+      - 'app/Providers/**'
+      - 'app/Support/**'
+      - 'bootstrap/**'
+      - 'config/**'
+      - 'database/**'
+      - 'routes/console.php'
+      - 'artisan'
+      - 'tests/OperationalLinux/**'
+      - 'tests/Support/**'
+      - 'tests/Concurrency/FileSearchLinuxFixturesTest.php'
+      - 'tests/bootstrap.php'
+      - 'tests/Pest.php'
+      - 'tests/TestCase.php'
+      - 'tests/testing.env.example'
+      - 'phpunit.xml'
+      - 'composer.json'
+      - 'composer.lock'
+      - 'tools/apply_pdfparser_patch.php'
+      - 'patches/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'pnpm-workspace.yaml'
+      - 'vite.config.*'
+      - 'tsconfig.json'
+      - '.npmrc'
+      - '.node-version'
+      - '.nvmrc'
+      - '.gitattributes'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux_operational:
+    name: File Search Linux operational conformance
+    runs-on: ubuntu-latest
+    env:
+      APP_ENV: testing
+      DB_CONNECTION: pgsql
+      DB_DATABASE: stateoftheart_testing
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_USERNAME: postgres
+      DB_PASSWORD: ""
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: stateoftheart_testing
+          POSTGRES_USER: postgres
+          # Ephemeral CI service, bound only to the runner loopback.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d stateoftheart_testing"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_pgsql, pcntl, posix
+          tools: composer:v2
+          coverage: none
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Setup Application
+        run: |
+          cp tests/testing.env.example .env.testing
+          composer install --no-scripts --prefer-dist --no-interaction
+          composer pdfparser:patch
+          php artisan key:generate --env=testing
+          npm ci
+          npm run build
+
+      # Independent runner/database; failures remain mandatory operational evidence.
+      - name: Verify Linux operational prerequisites
+        run: |
+          command -v setsid
+          php -r 'foreach (["pcntl_async_signals", "pcntl_alarm", "posix_kill", "posix_getpgrp", "posix_getsid"] as $f) { if (!function_exists($f)) { fwrite(STDERR, "Missing effective function: $f\n"); exit(1); } } if (PHP_OS_FAMILY !== "Linux" || PHP_SAPI !== "cli") { exit(1); }'
+
+      - name: File Search native daemon operational conformance
+        id: linux_operational
+        timeout-minutes: 40
+        env:
+          GEMINI_API_KEY: ""
+          GEMINI_PROBE_ALLOW_REAL: "false"
+        run: |
+          mkdir -p storage/framework/testing/linux-operational
+          php -r 'file_put_contents("storage/framework/testing/linux-operational/environment.json", json_encode(["sha" => getenv("GITHUB_SHA"), "run_id" => getenv("GITHUB_RUN_ID"), "php" => PHP_VERSION, "os" => php_uname("s"), "kernel" => php_uname("r"), "pcntl" => extension_loaded("pcntl"), "posix" => extension_loaded("posix"), "transport" => "http_fake", "linux_approved" => false], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));'
+          php vendor/bin/pest tests/OperationalLinux --fail-on-skipped --fail-on-incomplete --colors=never --log-junit=storage/framework/testing/linux-operational/junit.xml
+
+      - name: Preserve sanitized Linux observations
+        if: ${{ always() && steps.linux_operational.outcome != 'skipped' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: file-search-linux-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 7
+          if-no-files-found: warn
+          # Explicit allowlist: no descriptors, approvals, PDFs, ledgers or cuts.
+          path: |
+            storage/framework/testing/linux-operational/environment.json
+            storage/framework/testing/linux-operational/observations.jsonl
+            storage/framework/testing/linux-operational/junit.xml
