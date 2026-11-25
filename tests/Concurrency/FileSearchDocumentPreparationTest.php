@@ -17,6 +17,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -81,7 +82,10 @@ beforeEach(function () {
     ]);
 });
 
-afterEach(fn () => Date::setTestNow(null));
+afterEach(function () {
+    Date::setTestNow(null);
+    Carbon::setTestNow(null);
+});
 
 function c4Preparation(bool $compatible = true, bool $interruptedHandoff = false): RunFileSearch
 {
@@ -733,3 +737,37 @@ test('handoff recovery dispatches its initial job only after commit and releasin
     expect(app(RecoverFileSearchDispatches::class)->handle())->toBe(1);
     Http::assertNothingSent();
 });
+
+test('historical document continuation uses database delivery without losing subsecond eligibility', function (int $microseconds) {
+    $preparation = c4Preparation();
+    $snapshot = $preparation->execution_policy_snapshot;
+    $run = $preparation->run->getAttributes();
+    c4Fake();
+    $clock = app(FileSearchDocumentClock::class);
+    $exact = $clock->now()->startOfSecond()->addSeconds(20)->addMicroseconds($microseconds);
+    $preparation->forceFill(['next_action_at' => $exact])->save();
+    $preparation->providerControl->forceFill(['next_request_at' => $exact])->save();
+    config(['queue.default' => 'database', 'queue.connections.database.queue' => 'historical-precision']);
+    Bus::swap(Bus::getFacadeRoot()->dispatcher);
+    LocalPreparationWork::dispatch($preparation->run_id, $exact);
+    $row = DB::table('jobs')->sole();
+    expect($row->available_at)->toBe($exact->getTimestamp() + ($microseconds === 0 ? 0 : 1))
+        ->and($preparation->fresh()->getAttribute('next_action_at')->equalTo($exact))->toBeTrue();
+    $delivery = CarbonImmutable::createFromTimestampUTC($row->available_at);
+    $clock->elapsed = $clock->base->diffInSeconds($delivery->subSecond(), false);
+    Carbon::setTestNow($clock->now());
+    $connection = app('queue')->connection('database');
+    expect($connection->pop())->toBeNull();
+    $clock->elapsed = $clock->base->diffInSeconds($delivery, false);
+    Carbon::setTestNow($clock->now());
+    $reserved = $connection->pop();
+    expect($reserved)->not->toBeNull();
+    $reserved->fire();
+    expect($reserved->isDeleted())->toBeTrue()
+        ->and(DB::table('jobs')->count())->toBe(1)
+        ->and($preparation->documents()->whereNotNull('remote_operation_name')->count())->toBe(1)
+        ->and($preparation->fresh()->execution_policy_snapshot)->toEqual($snapshot)
+        ->and($preparation->run->fresh()->getAttributes())->toEqual($run);
+    Http::assertSentCount(2);
+    Carbon::setTestNow(null);
+})->with(['exact second' => 0, 'fractional second' => 900000]);

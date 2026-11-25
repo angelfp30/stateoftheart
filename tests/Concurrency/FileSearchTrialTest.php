@@ -19,6 +19,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -47,7 +48,10 @@ beforeEach(function () {
     app(FileSearchDocumentClock::class)->now();
 });
 
-afterEach(fn () => Date::setTestNow(null));
+afterEach(function () {
+    Date::setTestNow(null);
+    Carbon::setTestNow(null);
+});
 
 /** @return array{AnalysisRun, array<string, mixed>} */
 function trialInput(): array
@@ -741,3 +745,185 @@ test('failed reads retain paced scheduled continuations without replaying upload
         ->and($preparation->run->fresh()->status->value)->toBe('queued')
         ->and($preparation->run->fresh()->started_at)->toBeNull();
 })->with(['documents' => false, 'inventory' => true]);
+
+/** Use the real database clock epoch, with deterministic subsecond delivery times. */
+function trialDatabaseClock(): InventorySimulationClock
+{
+    $base = CarbonImmutable::parse(DB::selectOne('select clock_timestamp() as instant')->instant)->startOfSecond()->addMicroseconds(900000);
+    $clock = new class($base) extends InventorySimulationClock
+    {
+        public function now(): CarbonImmutable
+        {
+            $now = parent::now();
+            Carbon::setTestNow($now);
+
+            return $now;
+        }
+    };
+    app()->instance(FileSearchDocumentClock::class, $clock);
+    $clock->now();
+
+    return $clock;
+}
+
+/** Fire and acknowledge the actual queued payload through Laravel's CallQueuedHandler. */
+function trialDatabaseDelivery(): void
+{
+    $row = DB::table('jobs')->where('queue', 'file-search-trial-simulation')->orderBy('id')->first();
+    expect($row)->not->toBeNull();
+    $clock = app(FileSearchDocumentClock::class);
+    $delivery = CarbonImmutable::createFromTimestampUTC($row->available_at);
+    expect($delivery->gte($clock->now()))->toBeTrue();
+    // The timestamp persisted by DatabaseQueue is the delivery time; never consult eligibility here.
+    $clock->elapsed = $clock->base->diffInSeconds($delivery, false);
+    $clock->now();
+    $reserved = app('queue')->connection('file_search_trial_simulation')->pop();
+    expect($reserved)->not->toBeNull();
+    $reserved->fire();
+    expect($reserved->isDeleted())->toBeTrue();
+}
+
+test('database queue preserves an eligible document or inventory continuation at its actual delivery', function (int $position) {
+    $clock = trialDatabaseClock();
+    $preparation = trialPreparation();
+    trialProvider($preparation);
+    // Establish each stage with the existing fixtures; the delivery under regression is real SQL.
+    for ($i = 0; $i < $position; $i++) {
+        trialDeliverScheduled($i);
+    }
+    $exact = $preparation->fresh()->getAttribute('next_action_at');
+    expect($exact->format('u'))->not->toBe('000000');
+    Bus::swap(Bus::getFacadeRoot()->dispatcher);
+    LocalPreparationWork::dispatch($preparation->run_id, $exact);
+    $row = DB::table('jobs')->sole();
+    expect($row->available_at)->toBe($exact->getTimestamp() + 1)
+        ->and($preparation->fresh()->getAttribute('next_action_at')->equalTo($exact))->toBeTrue();
+    $connection = app('queue')->connection('file_search_trial_simulation');
+    $clock->elapsed = $clock->base->diffInSeconds($exact->startOfSecond(), false);
+    $clock->now();
+    expect($connection->pop())->toBeNull();
+    $sent = count(Http::recorded());
+    // An unsolicited early duplicate must not consume or duplicate the pending continuation.
+    $connection->push(new AdvanceFileSearchPreparation($preparation->run_id));
+    $duplicate = $connection->pop();
+    expect($duplicate)->not->toBeNull();
+    $duplicate->fire();
+    expect(count(Http::recorded()))->toBe($sent)->and($connection->size())->toBe(1);
+    trialDatabaseDelivery();
+    expect(count(Http::recorded()))->toBeGreaterThan($sent)->and($connection->size())->toBe(1);
+    $sent = count(Http::recorded());
+    $next = $preparation->fresh()->getAttribute('next_action_at');
+    $connection->push(new AdvanceFileSearchPreparation($preparation->run_id));
+    $connection->pop()->fire();
+    expect(count(Http::recorded()))->toBe($sent)
+        ->and($connection->size())->toBe(1)
+        ->and($preparation->fresh()->getAttribute('next_action_at')->equalTo($next))->toBeTrue();
+})->with(['documents' => 1, 'inventory' => 11]);
+
+test('database dispatch rounds only fractional seconds and preserves internal precision', function (int $microseconds) {
+    $clock = trialDatabaseClock();
+    $preparation = trialPreparation();
+    trialProvider($preparation);
+    trialDeliverScheduled(0);
+    $exact = $clock->now()->startOfSecond()->addSeconds(21)->addMicroseconds($microseconds);
+    $preparation->forceFill(['next_action_at' => $exact])->save();
+    $preparation->providerControl->forceFill(['next_request_at' => $exact])->save();
+    Bus::swap(Bus::getFacadeRoot()->dispatcher);
+    LocalPreparationWork::dispatch($preparation->run_id, $exact);
+    expect(DB::table('jobs')->sole()->available_at)->toBe($exact->getTimestamp() + ($microseconds === 0 ? 0 : 1))
+        ->and($preparation->fresh()->getAttribute('next_action_at')->equalTo($exact))->toBeTrue()
+        ->and($preparation->fresh()->providerControl->getAttribute('next_request_at')->equalTo($exact))->toBeTrue();
+    trialDatabaseDelivery();
+    expect($preparation->documents()->whereNotNull('remote_document_name')->count())->toBe(1)
+        ->and(DB::table('jobs')->count())->toBe(1);
+})->with(['exact second' => 0, 'fractional second' => 900000]);
+
+test('real database jobs reach ready and exact cleanup without lost continuations or manual recovery', function () {
+    trialDatabaseClock();
+    Bus::swap(Bus::getFacadeRoot()->dispatcher);
+    $preparation = trialPreparation();
+    $run = $preparation->run->getAttributes();
+    trialProvider($preparation);
+    // First request is immediate; all twelve continuations use the real queue records.
+    $initial = app('queue')->connection('file_search_trial_simulation')->pop();
+    expect($initial)->not->toBeNull();
+    $initial->fire();
+    for ($i = 1; $i < 13; $i++) {
+        expect(DB::table('jobs')->count())->toBe(1);
+        trialDatabaseDelivery();
+    }
+    expect(DB::table('jobs')->count())->toBe(0)
+        ->and($preparation->fresh()->preparation_status->value)->toBe('ready')
+        ->and($preparation->documents()->where('provider_state', 'STATE_ACTIVE')->count())->toBe(5)
+        ->and($preparation->run->fresh()->getAttributes())->toEqual($run);
+    $clock = app(FileSearchDocumentClock::class);
+    for ($i = 0; $i < 19; $i++) {
+        $clock->elapsed += 20;
+        app(FileSearchAdmission::class)->cleanup($preparation->run->project->user, $preparation->run_id, $i !== 0, true);
+    }
+    expect($preparation->fresh()->cleanup_status->value)->toBe('completed')
+        ->and($preparation->fresh()->cleaned_at)->not->toBeNull()
+        ->and($preparation->operations()->where('error_code', 'cleanup_absence_confirmed')->where('http_status', 404)->count())->toBe(6)
+        ->and($preparation->run->fresh()->getAttributes())->toEqual($run)
+        ->and(fn () => app(FileSearchTrial::class)->inspect($preparation->run_id))->toThrow(FileSearchCoordinationException::class, 'trial_revoked');
+});
+
+test('rounding a continuation beyond preparation or permission expiry stops dispatch', function (bool $inventory, bool $permissionExpiry) {
+    trialDatabaseClock();
+    if ($permissionExpiry) {
+        [$run, $manifest] = trialInput();
+        $issued = app(FileSearchDocumentClock::class)->now()->utc()->subSeconds(7200);
+        $manifest['issued_at'] = $issued->format('Y-m-d\TH:i:s.u\Z');
+        $manifest['expires_at'] = $issued->addSeconds(10800)->format('Y-m-d\TH:i:s.u\Z');
+        app(FileSearchTrial::class)->installSimulation($manifest, 'synthetic-operator');
+        $preparation = app(RequestFileSearchPreparation::class)->handle($run->project->user, $run);
+        $deadline = CarbonImmutable::parse($manifest['expires_at']);
+    } else {
+        $preparation = trialPreparation();
+        $deadline = $preparation->getAttribute('requested_at')->addSeconds(7200);
+    }
+    trialProvider($preparation);
+    $position = $inventory ? 11 : 1;
+    for ($i = 0; $i < $position; $i++) {
+        trialDeliverScheduled($i);
+    }
+    $later = $deadline->subMilliseconds(100);
+    expect($later->lt($deadline))->toBeTrue()->and($later->ceilSecond()->gte($deadline))->toBeTrue();
+    $preparation->fresh()->providerControl->forceFill(['next_request_at' => $later])->save();
+    $sent = count(Http::recorded());
+    $job = Bus::dispatched(AdvanceFileSearchPreparation::class)->values()[$position];
+    Bus::swap(Bus::getFacadeRoot()->dispatcher);
+    LocalPreparationWork::dispatch($preparation->run_id, $job->delay);
+    trialDatabaseDelivery();
+    expect($preparation->fresh()->getAttribute('next_action_at'))->toBeNull()
+        ->and(app(FileSearchTrial::class)->inspect($preparation->run_id))->toBe('cleanup_only')
+        ->and(count(Http::recorded()))->toBe($sent)
+        ->and(DB::table('jobs')->count())->toBe(0);
+})->with(['documents' => false, 'inventory' => true])->with(['preparation window' => false, 'permission lifetime' => true]);
+
+test('rounding beyond an identified upload window preserves evidence for review without another job', function () {
+    trialDatabaseClock();
+    $preparation = trialPreparation();
+    trialProvider($preparation);
+    trialDeliverScheduled(0);
+    trialDeliverScheduled(1);
+    $upload = $preparation->operations()->where('kind', 'start_upload')->where('state', 'dispatched')->sole();
+    $document = $preparation->documents()->findOrFail($upload->run_document_id);
+    $identity = $document->getAttribute('remote_document_name');
+    $deadline = CarbonImmutable::parse($upload->created_at)->addSeconds(600);
+    $later = $deadline->subMicrosecond();
+    expect($later->lt($deadline))->toBeTrue()->and($later->ceilSecond()->gte($deadline))->toBeTrue();
+    $preparation->fresh()->providerControl->forceFill(['next_request_at' => $later])->save();
+    $due = Bus::dispatched(AdvanceFileSearchPreparation::class)->values()[2]->delay;
+    Bus::swap(Bus::getFacadeRoot()->dispatcher);
+    LocalPreparationWork::dispatch($preparation->run_id, $due);
+    $sent = count(Http::recorded());
+    trialDatabaseDelivery();
+    expect(DB::table('jobs')->count())->toBe(0)
+        ->and(count(Http::recorded()))->toBe($sent)
+        ->and($preparation->fresh()->preparation_status->value)->toBe('needs_review')
+        ->and($preparation->fresh()->getAttribute('next_action_at'))->toBeNull()
+        ->and($document->fresh()->getAttribute('remote_document_name'))->toBe($identity)
+        ->and($document->fresh()->getAttribute('error_code'))->toBe('document_window_exhausted')
+        ->and(app(FileSearchTrial::class)->inspect($preparation->run_id))->toBe('cleanup_only');
+});

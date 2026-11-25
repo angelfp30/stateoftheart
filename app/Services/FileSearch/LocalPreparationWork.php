@@ -9,6 +9,7 @@ use App\Models\AnalysisRun;
 use App\Models\Project;
 use App\Models\RunFileSearch;
 use App\Services\Analysis\AnalysisConfiguration;
+use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -44,8 +45,15 @@ final class LocalPreparationWork
 
     public static function dispatch(int $runId, ?DateTimeInterface $due = null): void
     {
+        $due = $due === null ? null : self::queueAvailableAt($due);
         // DB callback also makes Bus::fake observe the real commit boundary.
         DB::afterCommit(static fn () => Bus::dispatch((new AdvanceFileSearchPreparation($runId))->delay($due)->afterCommit()));
+    }
+
+    /** DatabaseQueue persists integer seconds; never make a precise eligibility date earlier. */
+    public static function queueAvailableAt(DateTimeInterface $due): CarbonImmutable
+    {
+        return CarbonImmutable::instance($due)->ceilSecond();
     }
 
     /** Return true only when a due local scheduling request was recovered/acknowledged. */

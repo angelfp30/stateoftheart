@@ -175,12 +175,32 @@ trait PreparesFileSearchDocuments
 
     private function documentContinuationAt(RunFileSearch $preparation, FileSearchProviderControl $control, ?CarbonImmutable $next): ?CarbonImmutable
     {
-        if ($next === null || ! FileSearchTrial::requested()) {
-            return $next;
+        if ($next === null) {
+            return null;
         }
-        $next = $next->max($control->getAttribute('next_request_at') ?? $next);
+        if (FileSearchTrial::requested()) {
+            $next = $next->max($control->getAttribute('next_request_at') ?? $next);
+            if (app(FileSearchTrial::class)->continuationAt($preparation->run_id, LocalPreparationWork::queueAvailableAt($next)) === null) {
+                return null;
+            }
+        }
+        $deadline = $preparation->getAttribute('requested_at')->addSeconds($preparation->execution_policy_snapshot['preparation_window_seconds']);
+        $document = $this->nextDocument($preparation);
+        if ($document !== null) {
+            $deadline = $deadline->min($this->documentDeadline($preparation, $document));
+        }
+        if (LocalPreparationWork::queueAvailableAt($next)->gte($deadline)) {
+            if ($document !== null) {
+                $this->stopDocument($preparation, $document, app(FileSearchDocumentClock::class)->now(), 'document_window_exhausted');
+            } else {
+                $this->stopInventory($preparation, app(FileSearchDocumentClock::class)->now(), 'verification_time_insufficient');
+            }
 
-        return app(FileSearchTrial::class)->continuationAt($preparation->run_id, $next);
+            return null;
+        }
+
+        // Keep internal microseconds. Only the queue boundary is rounded, within existing windows.
+        return $next;
     }
 
     /** A moved provider date replaces a due delivery once; early duplicates leave it intact. */
