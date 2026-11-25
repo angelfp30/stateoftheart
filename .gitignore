@@ -29,7 +29,12 @@ yarn-error.log
 /.nova
 /.vscode
 /.zed
-/.agents
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/stateoftheart-workflow/
+/.agents/skills/stateoftheart-workflow/*
+!/.agents/skills/stateoftheart-workflow/SKILL.md
 /.amp
 /.claude
 /.codex
@@ -40,7 +45,6 @@ yarn-error.log
 /.kiro
 /.pi
 /.mcp.json
-/AGENTS.md
 /CLAUDE.md
 /boost.json
 /opencode.json
