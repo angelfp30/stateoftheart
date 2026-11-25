@@ -7,6 +7,8 @@ use App\Services\FileSearch\FileSearchAdmission;
 use App\Services\FileSearch\FileSearchSimulation;
 use App\Services\FileSearch\FileSearchStoreCreation;
 use App\Services\FileSearch\FileSearchTrial;
+use App\Services\FileSearch\FileSearchTrialEvidence;
+use App\Services\FileSearch\FileSearchTrialWorker;
 use App\Services\FileSearch\LocalPreparationWork;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -23,15 +25,24 @@ class AdvanceFileSearchPreparation implements ShouldQueue
     {
         if (FileSearchTrial::requested()) {
             $this->timeout = 90;
-            $this->onConnection('file_search_trial_simulation');
+            $this->onConnection(app(FileSearchTrial::class)->signed() ? 'file_search_trial' : 'file_search_trial_simulation');
+            if (app(FileSearchTrial::class)->signed()) {
+                $this->onQueue('file-search-trial-'.$this->runId);
+            }
         }
     }
 
     public function handle(LocalPreparationWork $work): void
     {
+        if (app(FileSearchTrial::class)->signed()) {
+            app(FileSearchTrialWorker::class)->assertJob($this);
+        }
         FileSearchTrial::entry($this->runId);
         if (FileSearchSimulation::documentsRequested() && RunFileSearch::query()->whereKey($this->runId)->whereNotNull('remote_store_name')->exists()) {
             app(FileSearchAdmission::class)->advanceDocument($this->runId);
+            if (app(FileSearchTrial::class)->signed() && RunFileSearch::query()->findOrFail($this->runId)->preparation_status->value === 'ready') {
+                app(FileSearchTrialEvidence::class)->capture($this->runId, 'A');
+            }
 
             return;
         }

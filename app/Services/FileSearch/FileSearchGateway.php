@@ -154,9 +154,19 @@ final class FileSearchGateway
 
     private function enabled(): void
     {
-        $this->require(config('file_search.allow_real') === true, FileSearchFailure::Disabled);
-        // No live File Search transport is implemented by this increment, even if misconfigured.
-        $this->require(app()->environment('testing') && Http::preventingStrayRequests(), FileSearchFailure::Disabled);
+        if (app()->environment('testing') && app(FileSearchTrial::class)->signed()) {
+            // A fictitious signed approval only exercises fakes, with allow_real still false.
+            app(FileSearchTrial::class)->assertSignedEnvironment();
+        } else {
+            $this->require(config('file_search.allow_real') === true, FileSearchFailure::Disabled);
+        }
+        if (! app()->environment('testing')) {
+            FileSearchTrialAuthorization::assertRealEnvironment();
+            $this->require(app(FileSearchTrial::class)->signed() && $this->runId !== null, FileSearchFailure::Disabled);
+            app(FileSearchTrialWorker::class)->assertRun($this->runId);
+        } else {
+            $this->require(Http::preventingStrayRequests(), FileSearchFailure::Disabled);
+        }
         $this->require(OperationalPolicy::validProjectKey(config('file_search.provider_project_key')));
         $key = config('file_search.api_key');
         $this->require(is_string($key) && preg_match('/\A[\x21-\x7e]{8,256}\z/', $key) === 1);
@@ -168,7 +178,9 @@ final class FileSearchGateway
     private function send(string $method, #[\SensitiveParameter] string $path, #[\SensitiveParameter] array $data = [], array $headers = [], #[\SensitiveParameter] ?StreamInterface $body = null): Response
     {
         $this->enabled();
-        $this->require(! Http::createPendingRequest()->isAllowedRequestUrl(self::HOST.$path), FileSearchFailure::Disabled);
+        if (app()->environment('testing')) {
+            $this->require(! Http::createPendingRequest()->isAllowedRequestUrl(self::HOST.$path), FileSearchFailure::Disabled);
+        }
         if (FileSearchSimulation::documentsRequested()) {
             FileSearchSimulation::assertDocumentsEnabled();
         }

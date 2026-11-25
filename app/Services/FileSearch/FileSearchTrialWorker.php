@@ -1,0 +1,54 @@
+<?php
+
+namespace App\Services\FileSearch;
+
+use App\Jobs\AdvanceFileSearchPreparation;
+use Closure;
+
+/** Effective process context, never serialized in a job or inferred from its queue. */
+final class FileSearchTrialWorker
+{
+    private ?int $runId = null;
+
+    /** @template T
+     * @param  Closure(): T  $work
+     * @return T
+     */
+    public function within(FileSearchTrialAuthorization $authorization, string $operator, Closure $work): mixed
+    {
+        if ($this->runId !== null) {
+            throw new FileSearchCoordinationException('trial_worker_already_bound');
+        }
+        app(FileSearchTrial::class)->attachAuthorization($authorization, $operator);
+        $this->runId = app(FileSearchTrial::class)->runId();
+        try {
+            return $work();
+        } finally {
+            $this->runId = null;
+            // No permission leaks into a later worker invocation in the same application.
+            app()->instance(FileSearchTrial::class, new FileSearchTrial);
+        }
+    }
+
+    public function assertRun(int $runId): void
+    {
+        if ($this->runId !== $runId) {
+            throw new FileSearchCoordinationException('trial_worker_scope');
+        }
+        app(FileSearchTrial::class)->assertSignedEnvironment();
+    }
+
+    public function assertJob(AdvanceFileSearchPreparation $job): void
+    {
+        $this->assertRun($job->runId);
+        $queue = 'file-search-trial-'.$job->runId;
+        if ($job->timeout !== 90 || $job->tries !== 1 || $job->connection !== 'file_search_trial' || $job->queue !== $queue
+            || config('queue.connections.file_search_trial') !== [
+                'driver' => 'database', 'connection' => null, 'table' => 'jobs',
+                'queue' => 'file-search-trial-closed', 'retry_after' => 120, 'after_commit' => true,
+            ] || ($job->job !== null && ($job->job->timeout() !== 90
+                || $job->job->getConnectionName() !== 'file_search_trial' || $job->job->getQueue() !== $queue))) {
+            throw new FileSearchCoordinationException('trial_worker_job_profile');
+        }
+    }
+}

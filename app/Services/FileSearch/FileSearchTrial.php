@@ -12,13 +12,66 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Throwable;
 
-/** Simulation-only permission. There is deliberately no live issuer or live loader. */
+/** Shared bounded trial controls. Signed approval and simulation artifacts are disjoint. */
 final class FileSearchTrial
 {
     /** @var array<string, mixed>|null */
     private ?array $manifest = null;
 
     private ?string $operator = null;
+
+    private ?FileSearchTrialAuthorization $authorization = null;
+
+    public function signed(): bool
+    {
+        return $this->authorization !== null;
+    }
+
+    public function assertSignedEnvironment(): void
+    {
+        if ($this->authorization === null) {
+            throw new FileSearchCoordinationException('trial_permission_required');
+        }
+        $this->authorization->manifest();
+        $this->authorization->assertOperator($this->operator ?? '');
+    }
+
+    /** Load only an already approved authorization; never issue or initialize its state. */
+    public function attachAuthorization(FileSearchTrialAuthorization $authorization, string $operator): void
+    {
+        if ($this->manifest !== null || config('file_search.simulate_trial') === true) {
+            throw new FileSearchCoordinationException('trial_permission_separation');
+        }
+        try {
+            $manifest = $authorization->manifest();
+            $this->authorization = $authorization;
+            $this->manifest = $manifest;
+            $this->operator = $operator;
+            $this->validateManifest($manifest, $operator);
+            $this->state(static fn (array &$state) => null);
+        } catch (Throwable) {
+            $this->authorization = null;
+            $this->manifest = null;
+            $this->operator = null;
+            throw new FileSearchCoordinationException('trial_attach_blocked');
+        }
+    }
+
+    /** Private evidence projection, including terminal state without granting a send.
+     * @return array<string, mixed>
+     */
+    public function evidence(int $runId): array
+    {
+        $this->identity($runId);
+
+        return $this->state(fn (array &$state) => [
+            'authorization_sha256' => $this->authorization?->hash() ?? self::fingerprint($this->manifest),
+            'approval_purpose' => $this->authorization?->purpose() ?? 'file-search-simulation-v1',
+            'transport' => app()->environment('testing') ? 'http_fake' : 'live',
+            'manifest' => $this->manifest, 'phase' => $state['phase'], 'used' => $state['used'],
+            'last_end' => $state['last_end'],
+        ]);
+    }
 
     public static function requested(): bool
     {
@@ -55,7 +108,9 @@ final class FileSearchTrial
     public static function configuration(): array
     {
         // All four old simulation guards remain mandatory, including endpoint exclusions.
-        self::environment();
+        if (! app(self::class)->signed()) {
+            self::environment();
+        }
 
         return AnalysisConfiguration::documentSimulation();
     }
@@ -142,6 +197,9 @@ final class FileSearchTrial
 
     public static function entry(int $runId, bool $cleanup = false): void
     {
+        if (app(self::class)->signed()) {
+            app(FileSearchTrialWorker::class)->assertRun($runId);
+        }
         $policy = RunFileSearch::query()->find($runId)?->execution_policy_snapshot;
         if (self::requested() || ($policy !== null && OperationalPolicy::validate($policy) === self::policy())) {
             $trial = app(self::class);
@@ -151,13 +209,27 @@ final class FileSearchTrial
             } elseif ($phase !== 'preparation') {
                 throw new FileSearchCoordinationException('trial_cleanup_only');
             }
+            if ($trial->signed()) {
+                $trial->state(function (array &$state) use ($cleanup): void {
+                    if ($state['phase'] === 'revoked') {
+                        throw new FileSearchCoordinationException('trial_revoked');
+                    }
+                    if (count($state['used']) >= 126 || count(array_filter($state['used'], fn ($value) => $value === ($cleanup ? 'cleanup' : 'preparation'))) >= ($cleanup ? 40 : 86)) {
+                        throw new FileSearchCoordinationException('trial_budget_or_pacing');
+                    }
+                });
+            }
         }
     }
 
     /** Revocation/expiry block new requests, never preservation of an already sent result. */
     public function identity(int $runId): void
     {
-        self::environment();
+        if (! $this->signed()) {
+            self::environment();
+        } else {
+            app(FileSearchTrialWorker::class)->assertRun($runId);
+        }
         if ($this->manifest === null || $this->manifest['run_id'] !== $runId) {
             throw new FileSearchCoordinationException('trial_permission_required');
         }
@@ -177,6 +249,9 @@ final class FileSearchTrial
             }
             if ($now->gte(CarbonImmutable::parse($state['manifest']['expires_at']))) {
                 throw new FileSearchCoordinationException('trial_expired_needs_review');
+            }
+            if ($this->signed() && CarbonImmutable::parse($this->manifest['issued_at'])->addSeconds(7200)->lte($now)) {
+                $state['phase'] = 'cleanup_only';
             }
             if ($preparation !== null && ($preparation->preparation_status->value === 'ready'
                 || in_array($preparation->preparation_status->value, ['needs_review', 'failed', 'cancelled', 'paused'], true)
@@ -216,6 +291,9 @@ final class FileSearchTrial
             $preparation = RunFileSearch::query()->findOrFail($runId);
             $deadline = $preparation->getAttribute('requested_at')->addSeconds(7200)
                 ->min(CarbonImmutable::parse($this->manifest['expires_at']));
+            if ($this->signed()) {
+                $deadline = $deadline->min(CarbonImmutable::parse($this->manifest['issued_at'])->addSeconds(7200));
+            }
             if ($next->gte($deadline)) {
                 $this->stopPreparation($runId);
 
@@ -234,7 +312,9 @@ final class FileSearchTrial
     public function revoke(int $runId): void
     {
         // Revocation remains possible after expiry, without authorizing any HTTP.
-        self::environment();
+        if (! $this->signed()) {
+            self::environment();
+        }
         if ($this->runId() !== $runId) {
             throw new FileSearchCoordinationException('trial_binding');
         }
@@ -253,9 +333,15 @@ final class FileSearchTrial
         if ($runId === null) {
             throw new FileSearchCoordinationException('trial_permission_required');
         }
+        if ($this->signed()) {
+            app(FileSearchTrialWorker::class)->assertRun($runId);
+        }
         $phase = $this->inspect($runId);
         $preparation = RunFileSearch::query()->findOrFail($runId);
         $control = $preparation->providerControl;
+        if ($this->signed()) {
+            app(FileSearchProviderLock::class)->assertCurrentProcess($preparation->getAttribute('provider_project_key'));
+        }
         $intent = $control?->busyIntent;
         $cleanup = $preparation->cleanup_status->value !== 'not_requested';
         if ((! $cleanup && $phase !== 'preparation') || $control === null || $intent === null
@@ -353,8 +439,19 @@ final class FileSearchTrial
             $now = $this->now();
             $issued = CarbonImmutable::parse($manifest['issued_at']);
             $expires = CarbonImmutable::parse($manifest['expires_at']);
+            if ($this->signed()) {
+                $this->authorization->assertOperator($operator);
+                if ($run->created_at->lt($issued->subMinutes(5)) || preg_match('/\A[a-z_][a-z0-9_-]{0,31}\z/', $operator) !== 1) {
+                    throw new FileSearchCoordinationException('trial_binding');
+                }
+                foreach (['issued_at', 'expires_at'] as $key) {
+                    if (! is_string($manifest[$key]) || preg_match('/\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z\z/', $manifest[$key]) !== 1) {
+                        throw new FileSearchCoordinationException('trial_binding');
+                    }
+                }
+            }
             if (array_keys($manifest) !== ['simulation_only', 'run_id', 'project_id', 'owner_id', 'operator', 'provider_project_key', 'input_fingerprint', 'profile', 'policy', 'documents', 'issued_at', 'expires_at']
-                || $manifest['simulation_only'] !== true || $operator === '' || $manifest['operator'] !== $operator
+                || $manifest['simulation_only'] !== ! $this->signed() || $operator === '' || $manifest['operator'] !== $operator
                 || $manifest['project_id'] !== $run->project_id || $manifest['owner_id'] !== $run->project->user_id
                 || ! OperationalPolicy::validProjectKey($manifest['provider_project_key'])
                 || $manifest['provider_project_key'] !== config('file_search.provider_project_key')
@@ -401,6 +498,13 @@ final class FileSearchTrial
      */
     private function state(Closure $callback): mixed
     {
+        if ($this->authorization !== null) {
+            if ($this->authorization->manifest() !== $this->manifest) {
+                throw new FileSearchCoordinationException('trial_binding');
+            }
+
+            return $this->authorization->state($callback);
+        }
         $handle = @fopen(Storage::disk('local')->path($this->path($this->runId())), 'r+b');
         if ($handle === false) {
             throw new FileSearchCoordinationException('trial_permission_required');

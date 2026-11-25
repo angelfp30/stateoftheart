@@ -58,6 +58,14 @@ final class FileSearchProviderLock
         }
     }
 
+    /** Gateway boundary: a database token alone does not prove process ownership. */
+    public function assertCurrentProcess(#[\SensitiveParameter] string $provider): void
+    {
+        if (! isset(self::$held[$this->key($provider)])) {
+            throw new FileSearchCoordinationException('physical_lock_required');
+        }
+    }
+
     /** @template T
      * @param  callable(FileSearchProviderLease): T  $operation
      * @return T

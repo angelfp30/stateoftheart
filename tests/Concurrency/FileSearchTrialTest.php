@@ -14,6 +14,9 @@ use App\Services\FileSearch\FileSearchDocumentClock;
 use App\Services\FileSearch\FileSearchGateway;
 use App\Services\FileSearch\FileSearchProviderLock;
 use App\Services\FileSearch\FileSearchTrial;
+use App\Services\FileSearch\FileSearchTrialAuthorization;
+use App\Services\FileSearch\FileSearchTrialEvidence;
+use App\Services\FileSearch\FileSearchTrialWorker;
 use App\Services\FileSearch\LocalPreparationWork;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
@@ -163,6 +166,311 @@ function trialCleanup(RunFileSearch $preparation, bool $resume = true, bool $con
 
     return $result;
 }
+
+/** Offline fictitious approval fixture. No production purpose, key, path or issuer.
+ * @param  array<string, mixed>  $manifest
+ * @return array{FileSearchTrialAuthorization, string, string, string}
+ */
+function signedTrialFixture(array $manifest): array
+{
+    $disk = Storage::disk('local');
+    $disk->makeDirectory('testing/signed');
+    $prefix = $disk->path('testing/signed/'.Str::uuid());
+    file_put_contents($prefix.'.cnf', "[req]\ndistinguished_name=dn\n[dn]\n");
+    $private = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048, 'config' => $prefix.'.cnf']);
+    expect($private)->not->toBeFalse();
+    $public = openssl_pkey_get_details($private)['key'];
+    $manifest['simulation_only'] = false;
+    $payload = ['purpose' => 'file-search-fictitious-v1', 'manifest' => $manifest];
+    openssl_sign(json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), $signature, $private, OPENSSL_ALGO_SHA256);
+    $bytes = json_encode([...$payload, 'signature' => base64_encode($signature)], JSON_THROW_ON_ERROR);
+    $hash = hash('sha256', $bytes);
+    $handle = fopen($prefix.'.json', 'x+b');
+    fwrite($handle, $bytes);
+    fclose($handle);
+    file_put_contents($prefix.'.jsonl', json_encode(['authorization' => $hash, 'sequence' => 0, 'phase' => 'preparation', 'used' => [], 'last_end' => null])."\n");
+    config(['file_search.allow_real' => false, 'file_search.simulate_trial' => false, 'file_search.simulate_store_creation' => false,
+        'file_search.simulate_document_preparation' => false, 'file_search.simulate_inventory_verification' => false,
+        'file_search.simulate_cleanup' => false]);
+
+    return [FileSearchTrialAuthorization::forTesting($prefix.'.json', $public, $hash, $prefix.'.jsonl'), $prefix, $public, $hash];
+}
+
+test('signed trial runs C3 C4 C6 and D with linked private cuts and unchanged scientific state', function () {
+    [$run, $manifest] = trialInput();
+    [$authorization] = signedTrialFixture($manifest);
+    $original = $run->fresh()->getAttributes();
+    app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($run, $original) {
+        $p = app(RequestFileSearchPreparation::class)->handle($run->project->user, $run);
+        trialProvider($p);
+        expect((new AdvanceFileSearchPreparation($run->id))->connection)->toBe('file_search_trial')
+            ->and((new AdvanceFileSearchPreparation($run->id))->queue)->toBe('file-search-trial-'.$run->id)
+            ->and((new AdvanceFileSearchPreparation($run->id))->timeout)->toBe(90);
+        trialReady($p);
+        $a = json_decode(Storage::disk('local')->get('private/file-search-trials/'.$run->id.'/cut-A.json'), true);
+        expect($a['evidence']['bindings'])->toHaveCount(5);
+        expect(app(FileSearchTrial::class)->inspect($run->id))->toBe('cleanup_only');
+        $used = app(FileSearchTrial::class)->evidence($run->id)['used'];
+        for ($i = 0; $i < 19; $i++) {
+            trialCleanup($p, $i !== 0);
+        }
+        app(FileSearchTrialEvidence::class)->capture($run->id, 'B');
+        $b = json_decode(Storage::disk('local')->get('private/file-search-trials/'.$run->id.'/cut-B.json'), true);
+        expect($b['evidence']['previous_sha256'])->toBe($a['sha256'])
+            ->and($b['evidence']['authorization_sha256'])->toBe($a['evidence']['authorization_sha256'])
+            ->and($b['evidence']['cleanup_status'])->toBe('completed')
+            ->and($b['evidence']['empty_inventory']['documents'])->toBe([])
+            ->and($b['evidence']['empty_inventory']['observation_id'])->toBeLessThan($b['evidence']['empty_inventory']['before_delete_store_intent_id'])
+            ->and($b['evidence']['phase'])->toBe('revoked')
+            ->and(count(array_filter($b['evidence']['used'], fn ($v) => $v === 'cleanup')))->toBe(19)
+            ->and(array_intersect_key($b['evidence']['used'], $used))->toBe($used)
+            ->and($run->fresh()->getAttributes())->toEqual($original);
+        $bytes = json_encode([$a, $b]);
+        foreach (['synthetic-trial-key', 'upload_id', 'pageToken', 'next_page_token', 'signature', 'PRIVATE KEY'] as $secret) {
+            expect($bytes)->not->toContain($secret);
+        }
+        foreach (['A' => $a, 'B' => $b] as $cut => $artifact) {
+            file_put_contents(storage_path('framework/testing/trial-authorization-cut-'.$cut.'.json'), json_encode($artifact, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT));
+        }
+        app(FileSearchTrialEvidence::class)->capture($run->id, 'B');
+    });
+    Http::assertSentCount(37);
+});
+
+test('signed authorization rejects every discordant approved binding', function (string $field) {
+    [$run, $manifest] = trialInput();
+    match ($field) {
+        'operator' => $manifest['operator'] = 'wrong',
+        'owner' => $manifest['owner_id']++, 'project' => $manifest['project_id']++,
+        'run' => $manifest['run_id']++, 'provider' => $manifest['provider_project_key'] = 'projects/999',
+        'input' => $manifest['input_fingerprint'] = str_repeat('0', 64),
+        'profile' => $manifest['profile']['limits']['request_timeout_seconds'] = 14,
+        'policy' => $manifest['policy']['max_requests_per_preparation'] = 87,
+        'id' => $manifest['documents'][0]['id']++, 'document_id' => $manifest['documents'][0]['document_id']++,
+        'order' => $manifest['documents'][0]['position']++, 'size' => $manifest['documents'][0]['size_snapshot']++,
+        'sha256' => $manifest['documents'][0]['sha256_snapshot'] = str_repeat('f', 64),
+        'expiry' => $manifest['expires_at'] = CarbonImmutable::parse($manifest['expires_at'])->addSecond()->format('Y-m-d\TH:i:s.u\Z'),
+    };
+    [$authorization] = signedTrialFixture($manifest);
+    expect(fn () => app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', fn () => null))->toThrow(FileSearchCoordinationException::class);
+    Http::assertNothingSent();
+})->with(['operator', 'owner', 'project', 'run', 'provider', 'input', 'profile', 'policy', 'id', 'document_id', 'order', 'size', 'sha256', 'expiry']);
+
+test('signed approval rejects tampering substitution wrong authority and simulation artifacts', function (string $fault) {
+    [, $manifest] = trialInput();
+    [$authorization, $prefix, $public, $hash] = signedTrialFixture($manifest);
+    if ($fault === 'authority') {
+        [, , $public] = signedTrialFixture($manifest);
+    } else {
+        $envelope = json_decode(file_get_contents($prefix.'.json'), true);
+        match ($fault) {
+            'tamper' => $envelope['manifest']['owner_id']++,
+            'substitute' => $envelope['manifest']['operator'] = 'substitute',
+            'simulation' => $envelope['manifest']['simulation_only'] = true,
+            'purpose' => $envelope['purpose'] = 'file-search-live-v1',
+        };
+        $bytes = json_encode($envelope);
+        file_put_contents($prefix.'.json', $bytes);
+        if ($fault !== 'substitute') {
+            $hash = hash('sha256', $bytes); // Even an attacker-provided hash cannot replace a valid signature.
+        }
+    }
+    $authorization = FileSearchTrialAuthorization::forTesting($prefix.'.json', $public, $hash, $prefix.'.jsonl');
+    expect(fn () => $authorization->manifest())->toThrow(FileSearchCoordinationException::class);
+    Http::assertNothingSent();
+})->with(['tamper', 'substitute', 'authority', 'simulation', 'purpose']);
+
+test('signed worker rejects other runs direct gateway unscoped jobs recovery and loaded revocation', function () {
+    [$run, $manifest] = trialInput();
+    [$authorization] = signedTrialFixture($manifest);
+    app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($run) {
+        $p = app(RequestFileSearchPreparation::class)->handle($run->project->user, $run);
+        trialProvider($p);
+        $job = new AdvanceFileSearchPreparation($run->id);
+        $gateway = new FileSearchGateway($run->configuration_snapshot['indexing_profile'], $run->id);
+        expect(fn () => (new AdvanceFileSearchPreparation($run->id + 1))->handle(app(LocalPreparationWork::class)))->toThrow(FileSearchCoordinationException::class)
+            ->and(fn () => (new FileSearchGateway)->createStore('bypass'))->toThrow(FileSearchCoordinationException::class)
+            ->and(fn () => $gateway->createStore('bypass'))->toThrow(FileSearchCoordinationException::class);
+        app(FileSearchTrial::class)->revoke($run->id);
+        expect(fn () => $job->handle(app(LocalPreparationWork::class)))->toThrow(FileSearchCoordinationException::class)
+            ->and(fn () => $gateway->createStore('bypass'))->toThrow(FileSearchCoordinationException::class)
+            ->and(fn () => app(RecoverFileSearchDispatches::class)->handle())->toThrow(FileSearchCoordinationException::class)
+            ->and(fn () => app(FileSearchTrial::class)->stopPreparation($run->id))->toThrow(FileSearchCoordinationException::class);
+        app(FileSearchTrial::class)->revoke($run->id);
+    });
+    expect(fn () => (new AdvanceFileSearchPreparation($run->id))->handle(app(LocalPreparationWork::class)))->toThrow(FileSearchCoordinationException::class);
+    Http::assertNothingSent();
+});
+
+test('signed reload never resets counters expiry phase or missing state', function () {
+    [$run, $manifest] = trialInput();
+    [$authorization, $prefix] = signedTrialFixture($manifest);
+    $used = null;
+    app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($run, &$used) {
+        $p = app(RequestFileSearchPreparation::class)->handle($run->project->user, $run);
+        trialProvider($p);
+        (new AdvanceFileSearchPreparation($run->id))->handle(app(LocalPreparationWork::class));
+        $used = app(FileSearchTrial::class)->evidence($run->id)['used'];
+    });
+    app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($run, $manifest, $used) {
+        $state = app(FileSearchTrial::class)->evidence($run->id);
+        expect($state['used'])->toBe($used)->and($state['manifest']['expires_at'])->toBe($manifest['expires_at']);
+        app(FileSearchTrial::class)->revoke($run->id);
+    });
+    app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($run) {
+        expect(app(FileSearchTrial::class)->evidence($run->id)['phase'])->toBe('revoked');
+    });
+    expect(fn () => $authorization->state(function (array &$state) {
+        $state['phase'] = 'preparation';
+    }))->toThrow(FileSearchCoordinationException::class);
+    unlink($prefix.'.jsonl');
+    expect(fn () => app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', fn () => null))->toThrow(FileSearchCoordinationException::class);
+    expect(file_exists($prefix.'.jsonl'))->toBeFalse();
+});
+
+test('real operational entry is locked even if configuration is enabled and fakes exist', function () {
+    Http::fake();
+    expect(FileSearchTrialAuthorization::LINUX_OPERATIONALLY_APPROVED)->toBeFalse()
+        ->and(fn () => FileSearchTrialAuthorization::loadReal())->toThrow(FileSearchCoordinationException::class);
+    $this->artisan('file-search:trial-work', ['--operator' => 'synthetic-operator'])->assertFailed();
+    Http::assertNothingSent();
+});
+
+test('signed journal rejects counter rollback terminal rollback malformed tails and budget expansion', function (string $fault) {
+    [, $manifest] = trialInput();
+    [$authorization, $prefix] = signedTrialFixture($manifest);
+    $authorization->state(function (array &$state) {
+        $state['used'][99] = 'preparation';
+        $state['phase'] = 'cleanup_only';
+    });
+    if ($fault === 'tail') {
+        file_put_contents($prefix.'.jsonl', '{', FILE_APPEND);
+        expect(fn () => $authorization->state(fn (array &$state) => null))->toThrow(FileSearchCoordinationException::class);
+    } else {
+        expect(fn () => $authorization->state(function (array &$state) use ($fault) {
+            match ($fault) {
+                'counter' => $state['used'] = [],
+                'phase' => $state['phase'] = 'preparation',
+                'budget' => $state['used'] = array_fill(1, 87, 'preparation'),
+            };
+        }))->toThrow(FileSearchCoordinationException::class);
+        expect($authorization->state(fn (array &$state) => $state['used']))->toBe([99 => 'preparation']);
+    }
+})->with(['counter', 'phase', 'budget', 'tail']);
+
+test('signed approval cannot be reissued or extend its preparation window before the first request', function () {
+    [$run, $manifest] = trialInput();
+    [$authorization] = signedTrialFixture($manifest);
+    app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($authorization, $run, $manifest) {
+        expect(fn () => app(FileSearchTrial::class)->attachAuthorization($authorization, 'synthetic-operator'))->toThrow(FileSearchCoordinationException::class)
+            ->and(fn () => app(FileSearchTrial::class)->installSimulation($manifest, 'synthetic-operator'))->toThrow(FileSearchCoordinationException::class);
+        app(FileSearchDocumentClock::class)->elapsed += 7200;
+        expect(fn () => app(RequestFileSearchPreparation::class)->handle($run->project->user, $run))->toThrow(FileSearchCoordinationException::class, 'trial_cleanup_only')
+            ->and($run->fresh()->fileSearch)->toBeNull();
+        app(FileSearchDocumentClock::class)->elapsed += 3600;
+        expect(fn () => app(FileSearchTrial::class)->inspect($run->id))->toThrow(FileSearchCoordinationException::class, 'trial_expired_needs_review');
+        app(FileSearchTrial::class)->revoke($run->id);
+    });
+    Http::assertNothingSent();
+});
+
+test('signed native job rejects altered timing queue or retry configuration', function (string $fault) {
+    [$run, $manifest] = trialInput();
+    [$authorization] = signedTrialFixture($manifest);
+    app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($run, $fault) {
+        app(RequestFileSearchPreparation::class)->handle($run->project->user, $run);
+        $job = new AdvanceFileSearchPreparation($run->id);
+        match ($fault) {
+            'timeout' => $job->timeout = 91, 'queue' => $job->onQueue('default'),
+            'retry_after' => config(['queue.connections.file_search_trial.retry_after' => 121]),
+        };
+        expect(fn () => $job->handle(app(LocalPreparationWork::class)))->toThrow(FileSearchCoordinationException::class, 'trial_worker_job_profile');
+    });
+    Http::assertNothingSent();
+})->with(['timeout', 'queue', 'retry_after']);
+
+test('signed direct gateway requires the physical provider lock even with a valid dispatched database claim', function () {
+    [$run, $manifest] = trialInput();
+    [$authorization] = signedTrialFixture($manifest);
+    app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($run) {
+        $p = app(RequestFileSearchPreparation::class)->handle($run->project->user, $run);
+        $locks = app(FileSearchProviderLock::class);
+        $lease = $locks->acquire('projects/123456789012');
+        $admission = app(FileSearchAdmission::class);
+        $claim = $admission->claim($run->project->user, $run->id, $lease);
+        $admission->recordDispatchBarrier($run->project->user, $claim, $lease, authorized: true, simulation: true);
+        $lease->release();
+        expect(fn () => (new FileSearchGateway($run->configuration_snapshot['indexing_profile'], $run->id))->createStore('soa-'.$p->correlation_key))
+            ->toThrow(FileSearchCoordinationException::class, 'physical_lock_required');
+        expect(app(FileSearchTrial::class)->evidence($run->id)['used'])->toBe([]);
+    });
+    Http::assertNothingSent();
+});
+
+test('signed trial rechecks approved document associations after worker admission', function (string $fault) {
+    [$run, $manifest] = trialInput();
+    [$authorization] = signedTrialFixture($manifest);
+    app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($run, $fault) {
+        $p = app(RequestFileSearchPreparation::class)->handle($run->project->user, $run);
+        $selected = $run->runDocuments()->firstOrFail();
+        $changes = match ($fault) {
+            'order' => ['position' => 10], 'size' => ['size_snapshot' => $selected->size_snapshot + 1],
+            'hash' => ['sha256_snapshot' => str_repeat('0', 64)],
+        };
+        DB::table('run_documents')->where('id', $selected->id)->update($changes);
+        expect(fn () => (new AdvanceFileSearchPreparation($run->id))->handle(app(LocalPreparationWork::class)))->toThrow(FileSearchCoordinationException::class)
+            ->and(fn () => (new FileSearchGateway($run->configuration_snapshot['indexing_profile'], $run->id))->createStore('bypass'))->toThrow(FileSearchCoordinationException::class);
+    });
+    Http::assertNothingSent();
+})->with(['order', 'size', 'hash']);
+
+test('signed revocation preserves an already dispatched result but forbids subsequent requests', function () {
+    [$run, $manifest] = trialInput();
+    [$authorization] = signedTrialFixture($manifest);
+    app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($run) {
+        $p = app(RequestFileSearchPreparation::class)->handle($run->project->user, $run);
+        trialProvider($p, function () use ($run) {
+            app(FileSearchTrial::class)->revoke($run->id);
+
+            return Http::response(['name' => 'fileSearchStores/already-sent']);
+        });
+        expect(fn () => (new AdvanceFileSearchPreparation($run->id))->handle(app(LocalPreparationWork::class)))->toThrow(FileSearchCoordinationException::class);
+        expect($p->fresh()->remote_store_name)->toBe('fileSearchStores/already-sent')
+            ->and($p->operations()->where('state', 'confirmed')->where('kind', 'create_store')->count())->toBe(1);
+        expect(fn () => (new FileSearchGateway($run->configuration_snapshot['indexing_profile'], $run->id))->getStore('fileSearchStores/already-sent'))->toThrow(FileSearchCoordinationException::class);
+    });
+    Http::assertSentCount(1);
+});
+
+test('signed database continuations round upward reject early duplicates and keep the native queue isolated', function () {
+    $clock = trialDatabaseClock();
+    [$run, $manifest] = trialInput();
+    [$authorization] = signedTrialFixture($manifest);
+    app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($run, $clock) {
+        Bus::swap(Bus::getFacadeRoot()->dispatcher);
+        $p = app(RequestFileSearchPreparation::class)->handle($run->project->user, $run);
+        trialProvider($p);
+        $connection = app('queue')->connection('file_search_trial');
+        $queue = 'file-search-trial-'.$run->id;
+        expect(app('queue')->connection('database')->pop())->toBeNull();
+        $connection->pop($queue)->fire();
+        for ($i = 1; $i < 13; $i++) {
+            $row = DB::table('jobs')->sole();
+            $exact = $p->fresh()->getAttribute('next_action_at');
+            expect($row->queue)->toBe($queue)->and($row->available_at)->toBeGreaterThanOrEqual($exact->getTimestamp());
+            $before = count(Http::recorded());
+            $connection->push(new AdvanceFileSearchPreparation($run->id), '', $queue);
+            $connection->pop($queue)->fire();
+            expect(count(Http::recorded()))->toBe($before)->and(DB::table('jobs')->count())->toBe(1);
+            $instant = CarbonImmutable::createFromTimestampUTC($row->available_at);
+            $clock->elapsed = $clock->base->diffInSeconds($instant, false);
+            $clock->now();
+            $connection->pop($queue)->fire();
+        }
+        expect($p->fresh()->preparation_status->value)->toBe('ready')
+            ->and(DB::table('jobs')->count())->toBe(0)->and(config('file_search.allow_real'))->toBeFalse();
+    });
+});
 
 test('trial denies entry and direct gateway without a permission even behind HTTP fakes', function () {
     [$run] = trialInput();

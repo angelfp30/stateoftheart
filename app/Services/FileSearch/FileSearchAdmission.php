@@ -90,7 +90,7 @@ final class FileSearchAdmission
         if ($simulation) {
             FileSearchSimulation::assertEnabled();
         }
-        if (! $authorized || ! app()->environment('testing') || (! $simulation && config('file_search.allow_real') !== false)) {
+        if (! $authorized || (! app(FileSearchTrial::class)->signed() && (! app()->environment('testing') || (! $simulation && config('file_search.allow_real') !== false)))) {
             throw new FileSearchCoordinationException('dispatch_not_authorized');
         }
         $this->transaction(function () use ($user, $claim, $lease): void {
@@ -180,6 +180,10 @@ final class FileSearchAdmission
     /** Inspect an abandoned permit under physical exclusion; expiry alone grants no send. */
     public function recoverAbandoned(#[\SensitiveParameter] User $user, int $runId, #[\SensitiveParameter] FileSearchProviderLease $lease): bool
     {
+        if (app(FileSearchTrial::class)->signed()) {
+            FileSearchTrial::entry($runId);
+        }
+
         return $this->transaction(function () use ($user, $runId, $lease): bool {
             [, $preparation, $control, $now] = $this->locked($user, $runId, $lease, admission: false, recovery: true);
             if ($preparation->remote_store_name !== null) {
@@ -325,6 +329,9 @@ final class FileSearchAdmission
         Gate::forUser($user)->authorize('create', [RunFileSearch::class, $run]);
         LocalPreparationWork::configuration($run);
         $preparation = RunFileSearch::query()->whereKey($runId)->lockForUpdate()->firstOrFail();
+        if (OperationalPolicy::validate($preparation->execution_policy_snapshot) === FileSearchTrial::policy()) {
+            app(FileSearchTrial::class)->identity($runId);
+        }
         $key = $preparation->getAttribute('provider_project_key');
         $this->locks->assertHeld($key ?? '', $lease);
         $control = FileSearchProviderControl::query()->where('provider_project_key', $key)->lockForUpdate()->firstOrFail();

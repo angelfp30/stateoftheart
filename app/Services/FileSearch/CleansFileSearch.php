@@ -24,6 +24,10 @@ trait CleansFileSearch
         $reference = RunFileSearch::query()->findOrFail($runId);
         Gate::forUser($user)->authorize('cleanup', $reference);
         FileSearchTrial::entry($runId, cleanup: true);
+        if (app(FileSearchTrial::class)->signed() && $reference->cleanup_status === FileSearchCleanupStatus::NotRequested && $reference->getAttribute('ready_at') !== null) {
+            // A crashed worker may have committed ready before writing A. Preserve it before D.
+            app(FileSearchTrialEvidence::class)->capture($runId, 'A');
+        }
         $started = app(FileSearchDocumentClock::class)->seconds();
 
         return $this->locks->exclusive((string) $reference->getAttribute('provider_project_key'), function ($lease) use ($user, $runId, $resume, $documentConsent, $started): string {
@@ -191,6 +195,9 @@ trait CleansFileSearch
         if ($status === FileSearchCleanupStatus::Completed && FileSearchTrial::requested()) {
             // Only after the canonical absence checkpoint has committed. Never grant another send.
             app(FileSearchTrial::class)->revoke($runId);
+            if (app(FileSearchTrial::class)->signed()) {
+                app(FileSearchTrialEvidence::class)->capture($runId, 'B');
+            }
         }
 
         return $status === FileSearchCleanupStatus::Running ? 'advanced' : $status->value;

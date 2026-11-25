@@ -8,11 +8,16 @@ final class FileSearchSimulation
 {
     public static function requested(): bool
     {
-        return config('file_search.simulate_store_creation') === true;
+        return config('file_search.simulate_store_creation') === true || app(FileSearchTrial::class)->signed();
     }
 
     public static function assertEnabled(): void
     {
+        if (app(FileSearchTrial::class)->signed()) {
+            app(FileSearchTrial::class)->assertSignedEnvironment();
+
+            return;
+        }
         // This is a testing-only flow, never an alternative production permission.
         // Check the concrete endpoint too: an allow-list can defeat the global flag.
         if (! self::requested() || ! app()->environment('testing')
@@ -25,7 +30,7 @@ final class FileSearchSimulation
 
     public static function documentsRequested(): bool
     {
-        return config('file_search.simulate_document_preparation') === true;
+        return config('file_search.simulate_document_preparation') === true || app(FileSearchTrial::class)->signed();
     }
 
     public static function assertDocumentsEnabled(): void
@@ -38,7 +43,7 @@ final class FileSearchSimulation
 
     public static function inventoryRequested(): bool
     {
-        return config('file_search.simulate_inventory_verification') === true;
+        return config('file_search.simulate_inventory_verification') === true || app(FileSearchTrial::class)->signed();
     }
 
     public static function assertInventoryEnabled(): void
@@ -51,7 +56,7 @@ final class FileSearchSimulation
 
     public static function cleanupRequested(): bool
     {
-        return config('file_search.simulate_cleanup') === true;
+        return config('file_search.simulate_cleanup') === true || app(FileSearchTrial::class)->signed();
     }
 
     public static function assertCleanupEnabled(): void

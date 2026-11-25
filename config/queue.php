@@ -31,6 +31,12 @@ return [
 
     'connections' => [
 
+        // Same jobs table; native daemon only, under an independently verified trial scope.
+        'file_search_trial' => [
+            'driver' => 'database', 'connection' => null, 'table' => 'jobs',
+            'queue' => 'file-search-trial-closed', 'retry_after' => 120, 'after_commit' => true,
+        ],
+
         // Existing database queue, exclusively for the guarded testing-only trial.
         'file_search_trial_simulation' => [
             'driver' => 'database', 'connection' => null, 'table' => 'jobs',
