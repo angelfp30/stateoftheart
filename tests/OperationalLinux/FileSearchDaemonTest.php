@@ -187,7 +187,7 @@ test('reservation lease and retry margins remain effective with SQL latency earl
         });
         expect($p->fresh()->preparation_status->value)->toBe('needs_review')
             ->and($p->fresh()->getAttribute('lease_token'))->toBeNull()
-            ->and($p->operations()->latest('id')->first()->state->value)->toBe('uncertain')
+            ->and($p->operations()->whereNull('intent_id')->where('kind', 'create_store')->sole()->observations()->latest('id')->firstOrFail()->state->value)->toBe('uncertain')
             ->and(file_get_contents($prefix.'.jsonl'))->toBe($state);
         $connection = app('queue')->connection('file_search_trial');
         expect($connection->pop($queue))->toBeNull('Lease expiry must precede queue redelivery.');
@@ -232,18 +232,25 @@ test('SIGKILL around durable creation barriers preserves budgets scientific stat
         // Acceleration is confined to recovery classification, not the measured timing test.
         $clock = new FileSearchQueueSimulationClock(app(FileSearchDocumentClock::class)->now()->addSeconds(306));
         app()->instance(FileSearchDocumentClock::class, $clock);
-        app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($p, $used, $confirmed, $dispatched) {
+        app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($p, $used, $confirmed, $dispatched, $prefix, $journal) {
             expect(count(app(FileSearchTrial::class)->evidence($p->run_id)['used']))->toBe($used);
             expect(app(RecoverFileSearchDispatches::class)->handle(1))->toBe($dispatched && ! $confirmed ? 0 : 1);
             if ($dispatched && ! $confirmed) {
                 expect($p->fresh()->preparation_status->value)->toBe('needs_review')
-                    ->and($p->operations()->latest('id')->first()->state->value)->toBe('uncertain');
-                expect(app(FileSearchStoreCreation::class)->handle($p->run_id))->toBeFalse();
+                    ->and($p->operations()->whereNull('intent_id')->where('kind', 'create_store')->sole()->observations()->latest('id')->firstOrFail()->state->value)->toBe('uncertain');
+                expect(file_get_contents($prefix.'.jsonl'))->toBe($journal);
+                expect(fn () => app(FileSearchStoreCreation::class)->handle($p->run_id))
+                    ->toThrow(FileSearchCoordinationException::class, 'trial_cleanup_only');
+                linuxAssertUncertainStore($p);
             }
             expect(count(app(FileSearchTrial::class)->evidence($p->run_id)['used']))->toBe($used);
         });
-        expect(file_get_contents($prefix.'.jsonl'))->toBe($journal)
-            ->and($p->run->fresh()->getAttributes())->toEqual($original)
+        if ($dispatched && ! $confirmed) {
+            linuxAssertCleanupOnlyAppend($journal, file_get_contents($prefix.'.jsonl'));
+        } else {
+            expect(file_get_contents($prefix.'.jsonl'))->toBe($journal);
+        }
+        expect($p->run->fresh()->getAttributes())->toEqual($original)
             ->and($p->operations()->whereNull('intent_id')->count())->toBeLessThanOrEqual(1);
         foreach ($durable as [$id, $state]) {
             expect(FileSearchOperation::findOrFail($id)->state->value)->toBe($state);

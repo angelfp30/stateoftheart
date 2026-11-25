@@ -1,12 +1,23 @@
 <?php
 
+use App\Actions\RecoverFileSearchDispatches;
+use App\Services\Analysis\AnalysisConfiguration;
 use App\Services\FileSearch\FileSearchAdmission;
+use App\Services\FileSearch\FileSearchCoordinationException;
 use App\Services\FileSearch\FileSearchDocumentClock;
+use App\Services\FileSearch\FileSearchGateway;
+use App\Services\FileSearch\FileSearchProviderLock;
+use App\Services\FileSearch\FileSearchStoreCreation;
+use App\Services\FileSearch\FileSearchTrial;
 use App\Services\FileSearch\FileSearchTrialWorker;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use Tests\Support\FileSearchQueueSimulationClock;
+use Tests\Support\FileSearchTrialFakeProvider;
 use Tests\Support\InventorySimulationClock;
 use Tests\TestCase;
 
@@ -49,3 +60,99 @@ test('Linux operational fixtures reach genuine canonical checkpoints with fakes 
     }
     expect($p->run->fresh()->getAttributes())->toEqual($scientific);
 })->with(['start_upload', 'delete_document', 'delete_store']);
+
+test('crash hook observes the dispatched target rather than the other prepared upload intent', function (string $kind, string $boundary) {
+    [$p, $authorization, $prefix, $descriptor] = linuxTrial();
+    linuxTarget($p, $authorization, $descriptor, $kind);
+    $usedBefore = $authorization->state(static fn (array &$state) => $state['used']);
+    $observed = null;
+    linuxObserveCrashBoundary($kind, $boundary, function () use ($p, &$observed): void {
+        $intent = $p->fresh()->providerControl->busyIntent;
+        $observed = ['kind' => $intent->kind->value, 'id' => $intent->id,
+            'observation' => $intent->observations()->latest('id')->firstOrFail()->state->value,
+            'transaction' => DB::transactionLevel()];
+        // Local fault injection only. The Linux fixture instead pauses and is
+        // killed externally; neither path grants another request.
+        throw new RuntimeException('local_operational_boundary');
+    });
+    app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($p) {
+        $job = app('queue')->connection('file_search_trial')->pop('file-search-trial-'.$p->run_id);
+        expect($job)->not->toBeNull();
+        $job->fire();
+    });
+    // Read only after the hook has unwound and released the journal lock.
+    $usedAtBoundary = $authorization->state(static fn (array &$state) => $state['used']);
+    expect($observed)->not->toBeNull()
+        ->and($observed['kind'])->toBe($kind)
+        ->and($observed['observation'])->toBe('dispatched')
+        ->and($observed['transaction'])->toBe(0);
+    $root = $p->operations()->whereNull('intent_id')->where('kind', $kind)->sole();
+    $consumed = $boundary !== 'before-journal';
+    expect($observed['id'])->toBe($root->id)
+        ->and(isset($usedAtBoundary[$root->id]))->toBe($consumed)
+        ->and(count($usedAtBoundary))->toBe(count($usedBefore) + ($kind === 'finish_upload' ? 1 : 0) + (int) $consumed)
+        ->and(array_intersect_key($usedAtBoundary, $usedBefore))->toBe($usedBefore);
+    if ($kind === 'finish_upload') {
+        $start = $p->operations()->whereNull('intent_id')->where('kind', 'start_upload')->sole();
+        expect($usedAtBoundary[$start->id])->toBe('preparation');
+    }
+    expect($p->fresh()->preparation_status->value)->toBe('needs_review')
+        ->and(config('file_search.allow_real'))->toBeFalse();
+})->with(['start_upload', 'finish_upload'])->with(['before-journal', 'after-journal', 'response-received']);
+
+test('abandoned store recovery preserves the prepared root and its uncertain observation without replay', function (string $stage) {
+    [$p, $authorization, $prefix] = linuxTrial();
+    $provider = new FileSearchTrialFakeProvider($p->run_id);
+    Http::fake(['https://generativelanguage.googleapis.com/*' => $provider(...)]);
+    $scientific = $p->run->getAttributes();
+    app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($p, $prefix, $stage) {
+        $rootId = app(FileSearchProviderLock::class)->exclusive('projects/123456789012', function ($lease) use ($p, $stage) {
+            $admission = app(FileSearchAdmission::class);
+            $owner = $p->run->project->user;
+            $claim = $admission->claim($owner, $p->run_id, $lease);
+            $admission->recordDispatchBarrier($owner, $claim, $lease, authorized: true, simulation: true);
+            $profile = AnalysisConfiguration::validate($p->run->configuration_snapshot)['indexing_profile'];
+            if ($stage === 'consumed_before_http') {
+                app(FileSearchTrial::class)->beforeTransport($p->run_id, 'POST', '/v1beta/fileSearchStores',
+                    $profile, ['displayName' => 'soa-'.$p->correlation_key], []);
+            } elseif ($stage === 'response_without_resolution') {
+                (new FileSearchGateway($profile, $p->run_id))->createStore('soa-'.$p->correlation_key);
+            }
+
+            return $claim->intentId;
+        });
+        // Simulate only recovery after process death; never claim termination.
+        $journal = file_get_contents($prefix.'.jsonl');
+        $used = app(FileSearchTrial::class)->evidence($p->run_id)['used'];
+        $sent = count(Http::recorded());
+        app()->instance(FileSearchDocumentClock::class, new FileSearchQueueSimulationClock(app(FileSearchDocumentClock::class)->now()->addSeconds(306)));
+        expect(app(RecoverFileSearchDispatches::class)->handle(1))->toBe(0);
+        linuxAssertUncertainStore($p);
+        $root = $p->operations()->whereKey($rootId)->sole();
+        expect($p->fresh()->preparation_status->value)->toBe('needs_review')
+            ->and($p->fresh()->getAttribute('lease_token'))->toBeNull()
+            ->and($p->fresh()->providerControl->getAttribute('busy_token'))->toBeNull()
+            ->and($p->fresh()->providerControl->getAttribute('pause_code'))->toBe('store_uncertain')
+            ->and($p->operations()->whereNull('intent_id')->count())->toBe(1)
+            ->and($root->observations()->orderBy('id')->pluck('state')->map->value->all())->toBe(['dispatched', 'uncertain'])
+            ->and(count(Http::recorded()))->toBe($sent)
+            ->and(app(FileSearchTrial::class)->evidence($p->run_id)['used'])->toBe($used)
+            ->and(count($used))->toBe($stage === 'before_consumption' ? 0 : 1);
+        expect(file_get_contents($prefix.'.jsonl'))->toBe($journal);
+        expect(fn () => app(FileSearchStoreCreation::class)->handle($p->run_id))
+            ->toThrow(FileSearchCoordinationException::class, 'trial_cleanup_only');
+        linuxAssertCleanupOnlyAppend($journal, file_get_contents($prefix.'.jsonl'));
+        expect(count(Http::recorded()))->toBe($sent)
+            ->and(app(FileSearchTrial::class)->evidence($p->run_id)['used'])->toBe($used)
+            ->and($root->observations()->orderBy('id')->pluck('state')->map->value->all())->toBe(['dispatched', 'uncertain']);
+        linuxAssertUncertainStore($p);
+        file_put_contents(storage_path('framework/testing/linux-recovery-query-evidence.jsonl'), json_encode([
+            'stage' => $stage, 'legacy_sql' => $p->operations()->latest('id')->toSql(),
+            'legacy_state' => $p->operations()->latest('id')->firstOrFail()->state->value,
+            'root_state' => $root->state->value,
+            'observation_state' => $root->observations()->latest('id')->firstOrFail()->state->value,
+            'used_preserved' => count($used), 'transport' => 'http_fake',
+        ], JSON_THROW_ON_ERROR)."\n", FILE_APPEND | LOCK_EX);
+    });
+    expect($p->run->fresh()->getAttributes())->toEqual($scientific);
+})->with(['before_consumption', 'consumed_before_http', 'response_without_resolution']);

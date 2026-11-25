@@ -1,6 +1,5 @@
 <?php
 
-use App\Models\FileSearchOperation;
 use App\Models\RunFileSearch;
 use App\Services\FileSearch\FileSearchAdmission;
 use App\Services\FileSearch\FileSearchCoordinationException;
@@ -11,9 +10,6 @@ use App\Services\FileSearch\FileSearchTrialWorker;
 use App\Support\TestingDatabaseGuard;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Console\Kernel;
-use Illuminate\Database\Events\QueryExecuted;
-use Illuminate\Http\Client\Events\RequestSending;
-use Illuminate\Http\Client\Events\ResponseReceived;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
@@ -43,7 +39,6 @@ if (! extension_loaded('pcntl') || ! extension_loaded('posix')
 [$script, $descriptorPath, $mode, $marker] = $argv;
 $fixture = json_decode(file_get_contents($descriptorPath), true, 32, JSON_THROW_ON_ERROR);
 $targetKind = $fixture['target_kind'] ?? 'create_store';
-$activeTarget = false;
 $emit = static function (string $event, array $data = []) use ($marker): void {
     $bytes = json_encode(['event' => $event, 'monotonic' => hrtime(true) / 1e9,
         'wall' => microtime(true), 'pid' => getmypid(), ...$data], JSON_THROW_ON_ERROR)."\n";
@@ -103,61 +98,10 @@ $emit('boot', ['group' => posix_getpgrp(), 'session' => posix_getsid(0),
     'pcntl' => extension_loaded('pcntl'), 'posix' => extension_loaded('posix'),
     'backend_pid' => DB::selectOne('select pg_backend_pid() as id')->id]);
 
-// Crash points are Eloquent/DB/HTTP hooks in this test process only.
-foreach (['prepared', 'dispatched', 'confirmed', 'awaiting_remote'] as $state) {
-    Event::listen('eloquent.created: '.FileSearchOperation::class,
-        static function (FileSearchOperation $operation) use ($state, $mode, $emit, $pause, $targetKind, &$activeTarget): void {
-            if ($operation->kind->value !== $targetKind) {
-                return;
-            }
-            $activeTarget = true;
-            $phase = $state === 'awaiting_remote' ? 'confirmed' : $state;
-            if ($operation->state->value !== $state) {
-                return;
-            }
-            if ($mode === 'before-'.$phase.'-commit') {
-                $emit('boundary', ['boundary' => $mode]);
-                $pause();
-            }
-            if ($mode === 'after-'.$phase.'-commit') {
-                DB::afterCommit(static function () use ($mode, $emit, $pause, &$activeTarget): void {
-                    $emit('boundary', ['boundary' => $mode]);
-                    $pause();
-                });
-            }
-        });
-}
-$observeJournal = static function () use ($mode, $emit, $pause, &$activeTarget): void {
-    if ($activeTarget && $mode === 'before-journal') {
-        $calls = array_column(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS), 'function');
-        if (in_array('beforeTransport', $calls, true) && in_array('state', $calls, true)
-            && ! in_array('inspect', $calls, true)) {
-            $emit('boundary', ['boundary' => $mode]);
-            $pause();
-        }
-    }
-};
-DB::listen(static function (QueryExecuted $query) use ($observeJournal): void {
-    if ($query->sql === 'select clock_timestamp() as instant') {
-        $observeJournal();
-    }
-});
-$clock = app(FileSearchDocumentClock::class);
-if ($clock instanceof FileSearchQueueSimulationClock) {
-    $clock->beforeRead = $observeJournal;
-}
-
-Event::listen(RequestSending::class, static function () use ($mode, $emit, $pause, &$activeTarget): void {
-    if ($activeTarget && $mode === 'after-journal') {
-        $emit('boundary', ['boundary' => $mode]);
-        $pause();
-    }
-});
-Event::listen(ResponseReceived::class, static function () use ($mode, $emit, $pause, &$activeTarget): void {
-    if ($activeTarget && $mode === 'response-received') {
-        $emit('boundary', ['boundary' => $mode]);
-        $pause();
-    }
+require_once __DIR__.'/file_search_linux_fixtures.php';
+linuxObserveCrashBoundary($targetKind, $mode, static function () use ($mode, $emit, $pause): void {
+    $emit('boundary', ['boundary' => $mode]);
+    $pause();
 });
 Event::listen(JobProcessing::class, static function (JobProcessing $event) use ($emit, $mode): void {
     $emit('processing', ['job_id' => (int) $event->job->getJobId(),
