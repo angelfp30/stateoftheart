@@ -17,7 +17,8 @@ Aplica las reglas permanentes de [AGENTS.md](../../../AGENTS.md). Esta skill org
 ## Implementar y comprobar
 
 - Realiza el cambio mínimo que cumpla el objetivo y preserve contratos. No conviertas hallazgos ajenos en refactorizaciones o auditorías adicionales.
-- Selecciona validación por impacto: documentación → enlaces, coherencia y diff; PHP → pruebas pertinentes, Pint y PHPStan según alcance; persistencia/colas/transporte → regresiones de invariantes, recuperación y perfiles afectados. Respeta comprobaciones expresamente solicitadas.
+- Selecciona validación por impacto: documentación → formato Markdown con el formateador existente, enlaces, coherencia y diff; PHP → pruebas pertinentes, Pint y PHPStan según alcance; persistencia/colas/transporte → regresiones de invariantes, recuperación y perfiles afectados. Respeta comprobaciones expresamente solicitadas.
+- Si modificas Markdown, ejecuta `vp fmt <archivos.md> --write` solo sobre los archivos afectados y después `vp fmt <archivos.md> --check` usando la instalación local del proyecto. Verifica que el formato conserve contenido y evidencias; no uses `npm run check` para esta comprobación aislada, porque también ejecuta pruebas frontend.
 - Reutiliza resultados si corresponden al código, configuración y entorno vigentes y cubren el comportamiento afectado. Repite o amplía cuando un cambio, fallo o incertidumbre lo justifique; explica la selección sin imponer cuotas artificiales.
 - Investiga íntegramente los fallos relevantes. Distingue defectos, problemas del entorno y ejecuciones invalidadas; declara limitaciones. Ejecuta secuencialmente suites que reconstruyen la misma BD.
 - Agrupa lecturas independientes y resume salidas largas conservando diagnósticos útiles y evidencia completa cuando corresponda. Evita herramientas, relecturas y delegaciones sin beneficio concreto.
