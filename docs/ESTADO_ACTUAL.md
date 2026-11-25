@@ -1,6 +1,8 @@
 # Estado operativo de Stateoftheart
 
 Fotografía reemplazable al cerrar cada incremento; el histórico conserva las evidencias detalladas.
+
+**Estado vigente:** [F2.4 al final de este documento](#fotografía-vigente--f24-25-de-noviembre-de-2026). Se conserva la fotografía anterior por revisión automática para evitar pérdida de contexto histórico.
 Actualizado: 25 de noviembre de 2026.
 
 ## Último hito y evidencia recibida
@@ -66,3 +68,21 @@ Actualizado: 25 de noviembre de 2026.
 - [Preparación Linux y evidencia previa](F2_3.md#validación-operativa-linux-preparada-para-ci--25-de-noviembre-de-2026).
 - [Frontera Ubuntu](F2_3.md#frontera-de-confianza-y-requisitos-ubuntu-pendientes), [cortes A/B](F2_3.md#cortes-privados-a-y-b).
 - [Precisión database](F2_3.md#cierre-aprobado-de-nginx-y-precisión-de-la-cola-database).
+
+## Fotografía vigente — F2.4, 25 de noviembre de 2026
+
+Esta sección actualiza el estado. Las secciones anteriores se conservan como fotografía histórica de la separación de workflows; sus tareas pendientes de publicación han quedado superadas por la aceptación comunicada por el responsable.
+
+- La separación de workflows está publicada y aceptada, según el responsable. Los tres bloqueos Linux siguen pendientes; no se investigan ni ejecutan nuevamente.
+- Incremento científico autorizado: recuperación de fragmentos y trazabilidad documental exclusivamente con HTTP simulado. HEAD inicial `c68ef6f65bbbea85a6e036068e0d3e6e64d9f5f2`, árbol inicialmente limpio.
+- Implementación: `app/Services/Evidence/` recupera desde el único store preparado de la ejecución, autoriza al propietario, exige inventario C6 completo y coteja originales privados íntegros antes/después de consultar.
+- Evidencia candidata atribuible, insuficiente o no verificable; página del proveedor separada de páginas físicas localizadas. Si falta página, sigue `null`. Una cita o coincidencia textual no certifica veracidad ni cobertura científica.
+- Corpus aprobado intacto: cinco PDF sintéticos `feedback-intro-v1-20261125`, 49 934 bytes y hash de referencia verificado. Recuperación y cotejo de anclas mediante HTTP fake; sin importación ni ejecución de desarrollo.
+- Sin nuevas tablas ni cambios de contratos operativos. Observación privada versionada con vínculos, consulta, respuesta, hashes y cotejos, reutilizable como fixture para P1. Justificación y límites en [F2.4](F2_4.md#diseño-y-justificación-de-conservación).
+- `ready` sigue siendo técnico: AnalysisRun permanece `queued`, `started_at=null`, `processing_enabled=false`. No se ejecutan P1 C01–C09 ni P2–P6, comparación científica, brechas, síntesis, DOCX o interfaces nuevas.
+- Recuperación solo en testing, ambos transportes reales cerrados, sin credenciales y con bloqueo de solicitudes inesperadas. Configuración operativa de aplicación y autoridad real sin cambios.
+- Corpus aprobado: **33/33 pruebas y 207 aserciones**, cinco candidatos y 30 anclas cotejadas. Suite portable y regresiones: **333/333 y 5246 aserciones**. PHPStan, Pint, formato Markdown, enlaces y diff aprobados. Detalle en [F2.4](F2_4.md#evidencia-y-cierre-para-revisión).
+- Evidencia privada ignorada: `storage/app/private/evidence-retrieval/`, con observación del corpus, cotejos de anclas y logs. Pruebas de BD exclusivamente en PostgreSQL `stateoftheart_testing`, ejecutadas secuencialmente.
+- La simulación no acredita comportamiento real del proveedor ni conformidad Linux. Siguen pendientes `failure-db-lock`, `query-db-lock`, `http-timeout-descendants` y requisitos Ubuntu históricos.
+- Decisión futura: posible EC2 con CI/CD desde main después de los primeros incrementos científicos. No se implementa despliegue ni infraestructura.
+- F2.4 aprobado por el responsable; staging y commit local de sus ocho archivos autorizados. Recuperación real y P1 continúan pendientes. Sin push ni inicio de otro incremento.
