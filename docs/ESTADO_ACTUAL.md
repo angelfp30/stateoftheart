@@ -1,56 +1,57 @@
 # Estado operativo de Stateoftheart
 
-Actualizado: 26 de noviembre de 2026. Fotografía breve; [estado anterior archivado](ESTADO_HASTA_P1_2026_11_25.md).
+Actualizado: 26 de noviembre de 2026. [Fotografía anterior P2](ESTADO_HASTA_P2_2026_11_26.md).
 
 ## Punto de partida y autorización
 
-- F2.5 / P1 cerrado por el responsable. Commit `69a17bcbb2f2525d9648a8a462a9d22f008b6008`, publicado en `origin/main`; CI funcional aprobado mediante revisión manual confirmada por el responsable. No se repite la comprobación remota.
-- HEAD inicial del incremento P2: el mismo commit, árbol limpio.
-- P2 científico simulado aprobado por el responsable. Autorizados staging y commit local de los nueve archivos del incremento; sin push ni inicio de otro incremento.
-- P2 corresponde a comparación/brechas de F3 en el plan maestro; la autorización actual permite ese incremento simulado. No habilita P3–P6 ni modifica el alcance histórico cerrado de P1.
+- P2 publicado en `78dd3febb6c4e271655666283827d6d75efc9351`, con CI funcional aprobado según confirmación manual del responsable. No se repiten consultas remotas.
+- HEAD inicial P3: ese mismo commit; árbol limpio.
+- P3 simulado aprobado por el responsable. Autorizados staging y commit local de los nueve archivos del incremento. Sin push, P4–P6, DOCX, interfaces, infraestructura o CI/CD.
+- Los tres bloqueos operativos Linux permanecen pendientes y no se investigan.
 
-## Implementación vigente
+## Incremento P3
 
-- P1 conserva `p1-extractive-v1`, C01–C09 y las tres disponibilidades; no se modifica su código, resultados ni evaluaciones.
-- P2: `app/Services/Comparison/`, prompt `p2-comparative-v1`, esquema/hash versionados y sesión simulada que obtiene P1 internamente una vez y reutiliza copias retenidas por propietario/run/modelo.
-- La entrada P2 contiene hechos P1 aceptados presentes, disponibilidades separadas, cobertura y evidencia atribuible. No recibe referencia comparativa ni respuestas esperadas; no importa observaciones externas.
-- Tipos contractuales: similitud, diferencia, tendencia, contradicción y brecha. Base adicional de comparación con IDs de hechos P1 y citas literales; estados comparable, complementario, no comparable e indeterminado.
-- Verifica esquema, referencias, procedencia por artículo, cobertura documental y unión de evidencia con la base; conserva propuestas rechazadas. Cero hallazgos y más de veinte son válidos.
-- Brechas declaradas requieren C09 presente; inferidas, evidencia cruzada de al menos dos artículos, limitaciones y nota de incertidumbre. Una declaración individual no exige otra fuente artificial.
-- Contradicciones y brechas de evidencia contradictoria requieren comparabilidad y C02–C07 por artículo; incluso con vínculos completos quedan pendientes de revisión de oposición semántica y no son candidatos automáticos para P3.
-- `traceable` acredita vínculos documentales, no verdad o validez semántica. `relation_confirmed=false`, `semantic_review=required`, `scientific_verification=not_performed`. No se automatiza una evaluación científica externa.
-- Resultado privado versionado reutilizable como fixture P3 con entradas P1 intactas, hashes, prompt, petición/respuesta y evaluaciones. No hay selección, síntesis, DOCX ni interfaces nuevas.
-- Detalle y evidencia: [continuidad P2](F2_5.md#continuidad-científica-p2--26-de-noviembre-de-2026).
+- Nuevos servicios en `app/Services/Selection/`: prompt `p3-evidence-selection-v1`, esquema/hash, validador y sesión de testing.
+- Obtiene P1/P2 internamente una vez por sesión y conserva sus resultados completos; no importa observaciones externas ni modifica fuentes, propuestas o evaluaciones previas.
+- Una decisión justificada por cada hecho P1 y hallazgo P2: inclusión/exclusión, criterio, soporte y sustituto cuando se alegue redundancia. Solo selecciona hechos `supported/present` y hallazgos `candidate_for_p3=true`.
+- Ejes con campos y hallazgos escogidos, propósito de planificación, referencias exactas e incertidumbre. Sin cuotas de hallazgos, ejes o párrafos; cada eje compara al menos dos documentos.
+- La selección explícita y la evidencia incorporada mediante hallazgos deben preservar métodos/limitaciones de los resultados y evitar omitir selectivamente otros resultados del grupo con idéntico objetivo, método y población P1. Esa igualdad literal no certifica comparabilidad científica.
+- Contradicciones pendientes quedan `unresolved`, sin promoverse a hechos confirmados ni descartarse por irrelevancia. Las propuestas con revisión pendiente, incertidumbres o condiciones no comparables se conservan como contexto protegido.
+- Una salida técnicamente válida se congela en memoria, con hash, ejes identificados por la aplicación, entradas originales y contexto protegido para P4. `ready_for_p4` solo indica un plan técnico no vacío, sin ejecutar ni autorizar redacción.
+- Un plan insuficiente puede conservar decisiones y `axes=[]`, con `ready_for_p4=false`. Errores de estructura/referencias/contexto no producen selección parcialmente congelada.
+- Respuesta/resultado retenidos por sesión, también ante fallos o transporte incierto; repetir `handle` no hace llamadas nuevas. Se revalida autorización y evidencia incluso para devolver resultados congelados.
+- Diseño, contrato y evidencia: [P3](F2_5.md#continuidad-científica-p3--26-de-noviembre-de-2026).
 
 ## Garantías y límites
 
-- Solo testing, PostgreSQL `stateoftheart_testing`, HTTP fake y bloqueo de solicitudes inesperadas. Gemini/File Search reales cerrados; sin credenciales reales.
-- Revalida autorización, inventario C6, originales privados y vínculos de todas las entradas antes/después de P2; cambios o limpieza invalidan la sesión.
-- Sin reintentos automáticos; HTTP fallido y resultado de transporte incierto conservados. Ningún cambio de permisos, presupuestos, leases o barreras operativas.
-- `ready` sigue siendo técnico: AnalysisRun `queued`, `started_at=null`, `processing_enabled=false`; sin orquestación científica de producción.
-- Corpus aprobado intacto: cinco PDF sintéticos `feedback-intro-v1-20261125`, 49 934 bytes y referencia con hash comprobado. CI portable usa fixtures generadas, sin nuevos binarios.
-- Pruebas no acreditan desempeño de una IA real, compatibilidad efectiva del proveedor ni verdad científica. La semántica libre, generalizaciones, duplicados semánticos, métricas y cobertura no se certifican automáticamente.
-- Linux conserva sus tres fallos conocidos y requisitos Ubuntu históricos, sin investigarlos: `failure-db-lock`, `query-db-lock`, `http-timeout-descendants`. AWS y CI/CD se gestionan de forma independiente.
+- Solo `APP_ENV=testing`, PostgreSQL `stateoftheart_testing`, HTTP fake y bloqueo de peticiones inesperadas, sin excepciones permitidas para la URL.
+- Gemini/File Search reales deshabilitados, sin credenciales reales. Sin cambios de permisos, leases, presupuestos, barreras operativas o estados de AnalysisRun.
+- `ready` sigue siendo técnico; `processing_enabled=false`, AnalysisRun `queued`, `started_at=null`.
+- Corpus sintético aprobado intacto: cinco PDF `feedback-intro-v1-20261125`, 49 934 bytes, referencia con hash comprobado. El simulador deriva el plan de la petición; el oráculo se usa después, solo en aserciones.
+- `semantic_review=required`, `scientific_verification=not_performed`. Las razones, relevancia, suficiencia y redundancia semánticas siguen pendientes de revisión; las comprobaciones técnicas no certifican ciencia.
+- Congelación por sesión simulada y artefacto privado, sin persistencia funcional productiva. Transporte real, proveedor/modelo real y habilitación operativa requieren incrementos separados.
+- Linux: `failure-db-lock`, `query-db-lock`, `http-timeout-descendants` y requisitos Ubuntu históricos siguen pendientes, sin investigación nueva.
 
 ## Comprobaciones y entrega
 
-- P2 con corpus aprobado: **56/56 pruebas, 366 aserciones**. Contexto/prompt final: **1/1 y 74 aserciones**; regresiones portables: **148/148 pruebas y 1174 aserciones**, aprobadas sin corpus privado.
-- PHPStan completo y Pint aprobados. Las pruebas incluyen casos positivos, negativos y límites, sin llamadas al proveedor real.
-- Evidencia privada ignorada: `storage/app/private/p2-comparison/`, con resultado del corpus y logs saneados. Ningún artefacto se importa a desarrollo.
-- Documentación, formato, enlaces y diff: formato local aplicado y comprobado; enlaces, anclas y diff aprobados.
-- P2 simulado aprobado; cierre mediante staging y commit local autorizados. Se reutilizan las validaciones aprobadas. Pendientes la revisión semántica, validación científica real y conformidad operativa. Sin push ni inicio de P3.
+- Corpus aprobado: **48/48 pruebas y 385 aserciones**. Regresiones portables P3/P2: **104/104 y 662 aserciones**. No son cifras acumulables.
+- PHPStan completo y Pint aprobados. Se reutiliza evidencia vigente de P1/recuperación, sin repetir suites ajenas al cambio.
+- Evidencia privada ignorada: `storage/app/private/p3-selection/`; no se importa a desarrollo ni se versiona.
+- Formato Markdown, 12 enlaces/anclas locales, conservación del histórico y diff aprobados.
+- P3 simulado aprobado; cierre mediante staging y commit local autorizados. Se reutilizan las validaciones aprobadas. Permanecen pendientes la validación semántica, científica real y conformidad operativa. Sin push ni inicio de P4.
 
 ## Impacto en despliegue
 
-- Nuevas dependencias: ninguna.
+- Dependencias: ninguna nueva.
 - Migraciones: ninguna.
-- Variables de entorno: sin cambios. `EVIDENCE_CORPUS_PATH` ya existía y solo se usa temporalmente en pruebas.
-- Workers o colas: sin cambios.
-- Almacenamiento y permisos: sin cambios de configuración o requisitos; evidencia de testing en el almacenamiento privado ignorado existente.
-- Otros requisitos operativos: ninguno nuevo. Sin cambios de infraestructura o CI/CD.
+- Variables de entorno: sin cambios; `EVIDENCE_CORPUS_PATH` ya existía y es temporal en pruebas.
+- Workers o colas: sin cambios; sin nuevos jobs.
+- Almacenamiento: sin cambios de configuración o requisitos; nuevos artefactos de testing privados ignorados en la ubicación existente.
+- Permisos: sin cambios.
+- Otros requisitos operativos: ninguno nuevo; infraestructura y CI/CD sin cambios.
 
-## Histórico pertinente
+## Histórico
 
-- [F2.5 / P1 y P2](F2_5.md).
-- [F2.4, recuperación y trazabilidad](F2_4.md).
-- [F2.3, invariantes y pendientes operativos](F2_3.md).
+- [F2.5 / P1 y continuidades P2/P3](F2_5.md).
+- [Recuperación F2.4](F2_4.md), [invariantes F2.3](F2_3.md).
+- [Fotografía hasta P1](ESTADO_HASTA_P1_2026_11_25.md).
