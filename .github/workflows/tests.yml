@@ -67,3 +67,21 @@ jobs:
 
       - name: Run CI Checks
         run: composer ci:check
+
+      # Reuse the build checked above; PR merge SHAs are never release artifacts.
+      - name: Package checked frontend
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        shell: bash
+        run: bash tools/package_frontend.sh "$RUNNER_TEMP/frontend-artifact"
+
+      - name: Preserve checked frontend
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: frontend-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 3
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            ${{ runner.temp }}/frontend-artifact/frontend.tar.gz
+            ${{ runner.temp }}/frontend-artifact/frontend.tar.gz.sha256
