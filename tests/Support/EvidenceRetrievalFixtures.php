@@ -57,7 +57,7 @@ final class EvidenceRetrievalFixtures
     }
 
     /** Actual F2.3 C3/C4/C6 preparation with HTTP fake, never a forged ready row. */
-    public static function ready(): array
+    public static function ready(?array $samples = null): array
     {
         Storage::fake('documents', ['throw' => true]);
         Bus::fake();
@@ -66,7 +66,7 @@ final class EvidenceRetrievalFixtures
             'file_search.api_key' => 'synthetic-retrieval-key', 'file_search.provider_project_key' => 'projects/123456789012',
             'file_search.operational_policy' => OperationalPolicy::inventorySimulation()]);
         $project = Project::factory()->create(['research_topic' => 'Resultados declarados de retroalimentación en programación']);
-        $samples = self::corpus();
+        $samples ??= self::corpus();
         foreach ($samples as $name => $sample) {
             $path = 'projects/'.$project->id.'/'.Str::uuid().'.pdf';
             Document::factory()->for($project)->create(['private_path' => $path, 'original_name' => $name.'.pdf',

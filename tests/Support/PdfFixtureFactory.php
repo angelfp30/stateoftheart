@@ -9,6 +9,25 @@ namespace Tests\Support;
  */
 final class PdfFixtureFactory
 {
+    /** Small portable scientific fixture, separate from the privately approved corpus. */
+    public static function scientificText(string $text): string
+    {
+        $content = 'BT /F1 10 Tf 40 750 Td 14 TL ';
+        foreach (explode("\n", wordwrap($text, 85, "\n")) as $line) {
+            $line = mb_convert_encoding($line, 'Windows-1252', 'UTF-8');
+            $content .= '('.str_replace(['\\', '(', ')'], ['\\\\', '\\(', '\\)'], $line).') Tj T* ';
+        }
+        $content .= 'ET';
+
+        return self::serialize([
+            '<< /Type /Catalog /Pages 2 0 R >>',
+            '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+            '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+            '<< /Length '.strlen($content)." >>\nstream\n".$content."\nendstream",
+            '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+        ]);
+    }
+
     public static function make(string $kind, int $paddingBytes = 0): string
     {
         if ($kind === 'fake') {

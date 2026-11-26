@@ -2,7 +2,7 @@
 
 Fotografía reemplazable al cerrar cada incremento; el histórico conserva las evidencias detalladas.
 
-**Estado vigente:** [F2.4 al final de este documento](#fotografía-vigente--f24-25-de-noviembre-de-2026). Se conserva la fotografía anterior por revisión automática para evitar pérdida de contexto histórico.
+**Estado vigente:** [F2.5 P1 al final de este documento](#fotografía-vigente--f25-p1-25-de-noviembre-de-2026). Se conserva la fotografía anterior por revisión automática para evitar pérdida de contexto histórico.
 Actualizado: 25 de noviembre de 2026.
 
 ## Último hito y evidencia recibida
@@ -86,3 +86,21 @@ Esta sección actualiza el estado. Las secciones anteriores se conservan como fo
 - La simulación no acredita comportamiento real del proveedor ni conformidad Linux. Siguen pendientes `failure-db-lock`, `query-db-lock`, `http-timeout-descendants` y requisitos Ubuntu históricos.
 - Decisión futura: posible EC2 con CI/CD desde main después de los primeros incrementos científicos. No se implementa despliegue ni infraestructura.
 - F2.4 aprobado por el responsable; staging y commit local de sus ocho archivos autorizados. Recuperación real y P1 continúan pendientes. Sin push ni inicio de otro incremento.
+
+## Fotografía vigente — F2.5 P1, 25 de noviembre de 2026
+
+Esta sección sustituye el estado vigente de F2.4; las fotografías anteriores se conservan como histórico. El responsable comunica F2.4 publicado y CI funcional aprobado. Los tres bloqueos Linux siguen pendientes, sin nueva investigación ni ejecución.
+
+- HEAD inicial `51da16e4acffe0ba1a8e1b174f9f08819f459109`, árbol inicialmente limpio. Autorizado P1 científico por artículo, exclusivamente con HTTP simulado.
+- Implementado prompt versionado `p1-extractive-v1`, esquema C01–C09 y extracción por artículo con fragmentos atribuibles de F2.4. El extractor no recibe la referencia ni respuestas esperadas del corpus.
+- Se mantienen `present`, `not_declared`, `not_applicable`; evaluación técnica separada `supported`, `insufficient`, `unverifiable`. Datos discordantes se conservan como propuestas sin valor/disponibilidad aceptados. Campos omitidos no se convierten en ausencia científica.
+- Valores literales, cifras/signos/unidades y citas documentales comprobados. C01 separa contexto del estudio de afiliaciones; C08/C09 exigen declaraciones explícitas. Las brechas inferidas entre estudios siguen fuera de P1.
+- No se generan páginas en P1: se conservan las anotaciones y cotejos PDF de F2.4. Respaldo textual no certifica verdad ni clasificación semántica; `semantic_review=required` y `scientific_verification=not_performed`.
+- Sin migraciones ni cambios de snapshots/estados operativos. Resultado privado versionado con prompt/hash, propuestas/evaluación, evidencia y petición/respuesta, reutilizable para futuras pruebas. Diseño y justificación en [F2.5](F2_5.md#diseño-previo-y-conservación-sin-migraciones).
+- F2.4 añade únicamente `assertCurrent` para revalidar sus insumos después de la llamada científica. No autentica observaciones externas; P1 recupera internamente y filtra por artículo.
+- `ready` continúa técnico; `processing_enabled=false`, AnalysisRun `queued` y `started_at=null`. Solo se ejecuta P1 de forma explícita dentro de testing, sin habilitar ejecución científica real.
+- Corpus aprobado intacto: cinco PDF, 49 934 bytes y hash de referencia verificado. Contraste P1 aprobado: **47 pruebas y 628 aserciones**, cinco artículos y 45 registros. Regresiones portables: **92 pruebas y 839 aserciones**. Detalle en [F2.5](F2_5.md#evidencia-y-cierre).
+- PHPStan completo, Pint, formato Markdown, enlaces y diff aprobados. Filtrado por artículo y ausencia de reintentos comprobados. Artefactos privados ignorados en `storage/app/private/p1-extraction/`.
+- Transporte real deshabilitado, sin credenciales, HTTP fake y bloqueo de solicitudes inesperadas. Pruebas exclusivamente en PostgreSQL `stateoftheart_testing`, con suites de reconstrucción secuenciales.
+- Pendientes: extracción/recuperación reales, compatibilidad efectiva del modelo, revisión semántica, los tres bloqueos Linux y requisitos Ubuntu históricos. No se implementan P2–P6, UI, síntesis, DOCX, despliegue ni infraestructura.
+- F2.5 / P1 simulado aprobado por el responsable; staging y commit local de sus 11 archivos autorizados. Se reutilizan las validaciones aprobadas. Extracción real, validación semántica y conformidad Linux continúan pendientes. Sin push ni otro incremento.

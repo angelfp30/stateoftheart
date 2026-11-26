@@ -63,6 +63,21 @@ final class SimulatedEvidenceRetrieval
             'response_body' => $response->body(), 'retrieved_at' => now()->toIso8601String(), ...$result];
     }
 
+    /** Revalidate an internally obtained observation after a downstream simulated call.
+     * This checks current inputs; it does not authenticate caller-supplied evidence.
+     *
+     * @param  array<string, mixed>  $observation
+     */
+    public function assertCurrent(User $owner, AnalysisRun $run, array $observation): void
+    {
+        $this->guard();
+        [$current, $preparation, $documents] = $this->inputs($owner, $run->id);
+        if (($observation['run_id'] ?? null) !== $current->id
+            || ($observation['binding_sha256'] ?? null) !== $this->binding($current, $preparation, $documents)) {
+            throw new LogicException('Retrieval inputs changed before downstream validation.');
+        }
+    }
+
     private function guard(): void
     {
         if (! app()->environment('testing') || config('file_search.allow_real') !== false
