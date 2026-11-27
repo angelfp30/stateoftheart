@@ -41,7 +41,7 @@ La plataforma **no reemplaza la evaluación científica independiente**. Sus rep
 ### Dos contextos diferenciados
 
 - **Uso general:** el usuario crea un proyecto, aporta un tema y **al menos cinco PDF para iniciar un análisis**; puede conservar un proyecto borrador con 0–4 documentos. No se exige que el usuario general cargue exactamente diez PDF, ni que sus revistas sean Q1/Q2.
-- **Estudio del investigador:** muestra prevista de **300 artículos**, organizada en **30 conjuntos temáticos de diez artículos**, distribuidos en seis áreas (IA/ML, ingeniería de software, ciberseguridad, ciencia de datos, redes/nube y sistemas de información). La selección bibliográfica experimental se realizará **fuera de la plataforma**: Scopus, acceso abierto, criterios temáticos y revistas Q1/Q2 según **CiteScore Percentile de Scopus**, no SJR/SCImago. Estos filtros **no son una restricción para todos los usuarios**.
+- **Estudio del investigador:** muestra prevista de **175 artículos**, organizada en **25 corpus temáticos de siete artículos**, distribuidos en **cinco áreas de investigación** (selección de áreas definida por el estudio externo). La selección bibliográfica experimental se realizará **fuera de la plataforma**: Scopus, acceso abierto, criterios temáticos y revistas Q1/Q2 según **CiteScore Percentile de Scopus**, no SJR/SCImago. Estos filtros **no son una restricción para todos los usuarios**.
 
 **Cuartiles de referencia del estudio:** Q1 percentil ≥75; Q2 50–<75; Q3 25–<50; Q4 <25. Preservar año y categoría temática de CiteScore. El acceso a API de Scopus queda por verificar; no hacer depender el MVP de la disponibilidad de credenciales de Elsevier. No confundir la clasificación de revistas con extracción científica del PDF.
 
@@ -67,7 +67,7 @@ La plataforma **no reemplaza la evaluación científica independiente**. Sus rep
 | D14 | Desarrollo incremental con Codex y revisión humana al terminar cada fase                 | No continuar automáticamente a la fase siguiente.                                           |
 | D15 | Proyecto de **otro curso**, no tesis                                                     | No añadir funcionalidades ni textos que lo describan como tesis.                            |
 
-**Lo que NO se hará:** una aplicación de revisión sistemática integral, búsqueda automática de los 300 artículos, obtención automática garantizada de cuartiles Scopus, interfaz de evaluación experimental, citas/páginas inventadas, afirmaciones “verificadas” solo por el propio modelo, extensos apartados por artículo, o un ranking automático de expertos.
+**Lo que NO se hará:** una aplicación de revisión sistemática integral, búsqueda automática de los 175 artículos, obtención automática garantizada de cuartiles Scopus, interfaz de evaluación experimental, citas/páginas inventadas, afirmaciones “verificadas” solo por el propio modelo, extensos apartados por artículo, o un ranking automático de expertos.
 
 ---
 
@@ -401,7 +401,9 @@ Que Gemini genere una lista de afirmaciones no garantiza que sea exhaustiva. Imp
 
 DSRM para construir el artefacto y evaluación postest de un solo grupo para resultados; la clasificación cuasiexperimental se mantiene según el planteamiento académico vigente, sin atribuir causalidad de mejora a un diseño sin grupo control ni pretest.
 
-Muestra prevista: 300 artículos, 30 temas, diez artículos por tema; elegibilidad bibliométrica Q1/Q2 por **Scopus CiteScore Percentile**, no SJR/SCImago.
+Actualización metodológica del responsable, 26 de noviembre de 2026. El plan anterior de 300 artículos, 30 corpus de diez y seis áreas queda sustituido; los documentos históricos conservan sus cifras de época. Siete es el tamaño del escenario experimental, no una restricción funcional: se mantienen el mínimo de cinco, el máximo de 50 por proyecto y las selecciones variables.
+
+Muestra prevista: 175 artículos, 25 corpus, siete artículos por corpus y cinco áreas de investigación; elegibilidad bibliométrica Q1/Q2 por **Scopus CiteScore Percentile**, no SJR/SCImago.
 
 Cuatro expertos previstos; **aún no contactados/confirmados al cerrar este documento**. Plan inicial: seis temas comunes para los cuatro; otros 24 temas en parejas, cuatro temas por pareja. Esto da **72 evaluaciones individuales de estados del arte, 18 por experto**, sujeto a disponibilidad real y revisión de carga durante piloto.
 

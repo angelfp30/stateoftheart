@@ -1,0 +1,385 @@
+<?php
+
+namespace App\Services\Analysis;
+
+use App\Enums\AnalysisRunStatus;
+use App\Jobs\AdvanceScientificProcessing;
+use App\Models\AnalysisRun;
+use App\Models\FileSearchProviderControl;
+use App\Models\Project;
+use App\Models\RunFileSearch;
+use App\Models\RunScientificProcessing;
+use App\Models\RunStage;
+use App\Models\User;
+use App\Services\Comparison\SimulatedP2Comparison;
+use App\Services\Documents\DocumentFiles;
+use App\Services\Documents\ProjectFileLock;
+use App\Services\Evidence\SimulatedEvidenceRetrieval;
+use App\Services\Extraction\SimulatedP1Extraction;
+use App\Services\FileSearch\FileSearchCoordinationException;
+use App\Services\FileSearch\FileSearchProviderLock;
+use App\Services\FileSearch\LocalPreparationWork;
+use App\Services\FileSearch\VerificationCheckpoint;
+use App\Services\Selection\SimulatedP3Selection;
+use App\Services\Writing\SimulatedP4Writing;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
+use Throwable;
+
+final class ScientificProcessing
+{
+    /** @template T
+     * @param  callable(AnalysisRun,RunFileSearch,RunScientificProcessing|null): T  $operation
+     * @return T
+     */
+    public function locked(int $runId, callable $operation): mixed
+    {
+        $reference = AnalysisRun::query()->findOrFail($runId);
+
+        return DB::transaction(function () use ($reference, $operation) {
+            Project::query()->whereKey($reference->project_id)->lockForUpdate()->firstOrFail();
+            $run = AnalysisRun::query()->whereKey($reference->id)->lockForUpdate()->firstOrFail();
+            $preparation = RunFileSearch::query()->whereKey($run->id)->lockForUpdate()->firstOrFail();
+            FileSearchProviderControl::query()->whereKey($preparation->getAttribute('provider_project_key'))->lockForUpdate()->firstOrFail();
+            $processing = RunScientificProcessing::query()->whereKey($run->id)->lockForUpdate()->first();
+
+            return $operation($run, $preparation, $processing);
+        });
+    }
+
+    public function request(User $owner, AnalysisRun $run, string $model): RunScientificProcessing
+    {
+        ScientificProfile::guard();
+        $this->independent();
+        $run = $run->fresh();
+        Gate::forUser($owner)->authorize('transition', $run);
+        LocalPreparationWork::configuration($run);
+        if ((int) config('queue.connections.database.retry_after') <= 75) {
+            throw new ScientificFailure('unsafe_queue_timing');
+        }
+        $snapshot = ScientificProfile::snapshot($model, $run->runDocuments()->count());
+        $snapshot['input_fingerprint'] = $run->input_fingerprint;
+        $snapshot['provider_project_key'] = $run->fileSearch?->getAttribute('provider_project_key');
+        $fingerprint = ScientificProfile::fingerprint($snapshot);
+
+        // Existing physical locks precede row locks. Original IO is outside transactions.
+        return app(FileSearchProviderLock::class)->exclusive((string) $snapshot['provider_project_key'], function () use ($owner, $run, $snapshot, $fingerprint) {
+            return app(ProjectFileLock::class)->exclusive($run->project_id, function () use ($owner, $run, $snapshot, $fingerprint) {
+                foreach ($run->runDocuments()->get() as $selected) {
+                    $original = $selected->document;
+                    if ($original === null || $original->project_id !== $run->project_id || $original->sha256 !== $selected->sha256_snapshot
+                        || $original->size !== $selected->size_snapshot) {
+                        throw new ScientificFailure('original_mismatch');
+                    }
+                    fclose(app(DocumentFiles::class)->verifiedStream($original));
+                }
+                if (! RunScientificProcessing::query()->whereKey($run->id)->exists() && $run->fileSearch?->preparation_status->value === 'ready') {
+                    app(SimulatedEvidenceRetrieval::class)->assertEligible($owner, $run);
+                }
+
+                return $this->locked($run->id, function ($current, $preparation, $existing) use ($owner, $snapshot, $fingerprint) {
+                    Gate::forUser($owner)->authorize('transition', $current);
+                    if ($existing !== null) {
+                        if (! hash_equals($existing->fingerprint, $fingerprint)) {
+                            throw new ScientificFailure('admission_conflict');
+                        }
+
+                        return $existing;
+                    }
+                    if (! in_array($preparation->preparation_status->value, ['pending', 'preparing', 'indexing', 'ready'], true)
+                        || $current->status !== AnalysisRunStatus::Queued || $preparation->cleanup_status->value !== 'not_requested'
+                        || $preparation->getAttribute('requested_by_user_id') !== $owner->id || $current->input_fingerprint !== $snapshot['input_fingerprint']) {
+                        throw new ScientificFailure('admission_unavailable');
+                    }
+                    $processing = new RunScientificProcessing;
+                    $processing->forceFill(['run_id' => $current->id, 'requested_by_user_id' => $owner->id, 'snapshot' => $snapshot,
+                        'fingerprint' => $fingerprint, 'status' => 'waiting', 'generation' => 1, 'next_action_at' => now()->addSeconds(300),
+                        'persisted_bytes' => strlen(json_encode($snapshot, JSON_THROW_ON_ERROR))])->save();
+                    $position = 0;
+                    foreach ($current->runDocuments()->get() as $selected) {
+                        foreach (['F2.4', 'P1'] as $phase) {
+                            (new RunStage)->forceFill(['run_id' => $current->id, 'run_document_id' => $selected->id, 'stage' => $phase, 'position' => ++$position])->save();
+                        }
+                    }
+                    foreach (['P2', 'P3', 'P4'] as $phase) {
+                        (new RunStage)->forceFill(['run_id' => $current->id, 'stage' => $phase, 'position' => ++$position])->save();
+                    }
+                    $this->dispatch($processing);
+
+                    return $processing;
+                });
+            });
+        });
+    }
+
+    public function dispatch(RunScientificProcessing $processing): void
+    {
+        $runId = $processing->run_id;
+        $generation = $processing->generation;
+        DB::afterCommit(static fn () => Bus::dispatch(new AdvanceScientificProcessing($runId, $generation)));
+    }
+
+    /** Wake an existing opt-in only. C6 is still purely documentary when no admission exists. */
+    public function wake(int $runId): void
+    {
+        if (! app()->environment('testing') || ! RunScientificProcessing::query()->whereKey($runId)->where('status', 'waiting')->exists()) {
+            return;
+        }
+        $this->locked($runId, function ($run, $preparation, $processing): void {
+            if ($processing === null || $processing->status !== 'waiting' || $preparation->preparation_status->value !== 'ready') {
+                return;
+            }
+            $processing->forceFill(['generation' => $processing->generation + 1, 'next_action_at' => now()->addSeconds(300)])->save();
+            $this->dispatch($processing);
+        });
+    }
+
+    public function advance(int $runId, int $generation): void
+    {
+        ScientificProfile::guard();
+        $this->independent();
+        $reference = RunScientificProcessing::query()->find($runId);
+        if ($reference === null) {
+            return;
+        }
+        // This physical lock stays held across HTTP: lease expiry alone never proves process death.
+        app(FileSearchProviderLock::class)->exclusive((string) $reference->snapshot['provider_project_key'], function () use ($runId, $generation): void {
+            $candidate = AnalysisRun::query()->findOrFail($runId);
+            $admission = RunScientificProcessing::query()->findOrFail($runId);
+            if ($admission->generation !== $generation || $admission->revoked_at !== null
+                || ! in_array($admission->status, ['waiting', 'active', 'interrupted'], true)) {
+                return;
+            }
+            if ($candidate->status === AnalysisRunStatus::Queued && $candidate->fileSearch?->preparation_status->value === 'ready') {
+                try {
+                    // Complete original IO before the transaction that records the first start.
+                    app(SimulatedEvidenceRetrieval::class)->assertEligible($candidate->project->user, $candidate);
+                } catch (Throwable) {
+                    $this->locked($runId, function ($run, $preparation, $processing) use ($generation): void {
+                        if ($processing !== null && $processing->generation === $generation && $run->status === AnalysisRunStatus::Queued) {
+                            $this->failLocked($run, $processing, 'scientific_inputs_unavailable');
+                        }
+                    });
+
+                    return;
+                }
+            }
+            $claim = $this->locked($runId, function ($run, $preparation, $processing) use ($generation) {
+                if ($processing === null || $processing->generation !== $generation || $processing->revoked_at !== null
+                    || ! in_array($processing->status, ['waiting', 'active', 'interrupted'], true) || $processing->lease_token !== null) {
+                    return null;
+                }
+                if (! in_array($run->status, [AnalysisRunStatus::Queued, AnalysisRunStatus::Running, AnalysisRunStatus::Interrupted], true)) {
+                    return null;
+                }
+                Gate::forUser($run->project->user)->authorize('transition', $run);
+                if ($run->project->user_id !== $processing->requested_by_user_id) {
+                    throw new ScientificFailure('owner_changed');
+                }
+                if ($preparation->preparation_status->value !== 'ready') {
+                    return null;
+                }
+                if ($preparation->cleanup_status->value !== 'not_requested') {
+                    throw new ScientificFailure('cleanup_started');
+                }
+                $this->assertReady($preparation);
+                if (! hash_equals($processing->fingerprint, ScientificProfile::fingerprint($processing->snapshot))) {
+                    $this->failLocked($run, $processing, 'snapshot_integrity');
+
+                    return null;
+                }
+                if (($processing->snapshot['implementation_version'] ?? null) !== 1) {
+                    throw new ScientificFailure('incompatible_snapshot');
+                }
+                if ($processing->deadline_at?->lte(now())) {
+                    $this->failLocked($run, $processing, 'scientific_deadline');
+
+                    return null;
+                }
+                $stage = RunStage::query()->where('run_id', $run->id)->where('state', '!=', 'completed')->orderBy('position')->lockForUpdate()->first();
+                if ($stage === null || ! in_array($stage->state, ['pending', 'prepared', 'response_recorded'], true)) {
+                    return null;
+                }
+                $processing->forceFill(['status' => 'active', 'lease_token' => (string) Str::uuid(),
+                    'lease_expires_at' => now()->addSeconds($processing->snapshot['limits']['lease_seconds']),
+                    'deadline_at' => $processing->deadline_at ?? now()->addSeconds($processing->snapshot['limits']['deadline_seconds']),
+                    'next_action_at' => now()->addSeconds(300), 'error_code' => null])->save();
+                $stage->forceFill(['deliveries' => $stage->deliveries + 1])->save();
+                if ($run->status !== AnalysisRunStatus::Running) {
+                    $run->transitionTo(AnalysisRunStatus::Running);
+                    $run->save();
+                }
+
+                return new ScientificContext($run->id, $stage->id, $generation, (string) $processing->lease_token);
+            });
+            if ($claim === null) {
+                return;
+            }
+            app()->instance(ScientificContext::class, $claim);
+            try {
+                $run = AnalysisRun::query()->findOrFail($runId);
+                $owner = $run->project->user;
+                $stage = RunStage::query()->findOrFail($claim->stageId);
+                $model = $claim->snapshot()['model'];
+                app(SimulatedEvidenceRetrieval::class)->assertEligible($owner, $run);
+                $result = match ($stage->stage) {
+                    'F2.4' => app(SimulatedEvidenceRetrieval::class)->handle($owner, $run,
+                        SimulatedP1Extraction::question($run->runDocuments()->findOrFail($stage->run_document_id)), $model),
+                    'P1' => (new SimulatedP1Extraction)->handle($owner, $run, (int) $stage->run_document_id, $model),
+                    'P2' => (new SimulatedP2Comparison)->handle($owner, $run, $model),
+                    'P3' => (new SimulatedP3Selection)->handle($owner, $run, $model),
+                    'P4' => (new SimulatedP4Writing)->handle($owner, $run, $model),
+                    default => throw new ScientificFailure('unknown_stage'),
+                };
+                $claim->complete($result);
+            } catch (Throwable $failure) {
+                $this->failure($claim, $failure instanceof ScientificFailure ? $failure->reason : 'scientific_processing_error');
+                // Safe codes only; provider payloads/exception traces are never put in queue logs.
+            } finally {
+                app()->forgetInstance(ScientificContext::class);
+            }
+        });
+    }
+
+    public function recover(int $limit = 25): int
+    {
+        ScientificProfile::guard();
+        $this->independent();
+        if ($limit < 1 || $limit > 100) {
+            throw new ScientificFailure('invalid_recovery_limit');
+        }
+        $ids = RunScientificProcessing::query()->whereIn('status', ['waiting', 'active', 'interrupted'])
+            ->where(fn ($q) => $q->where('next_action_at', '<=', now()->format('Y-m-d H:i:s.uP'))->orWhere('lease_expires_at', '<=', now()->format('Y-m-d H:i:s.uP')))
+            ->orderBy('run_id')->limit($limit)->pluck('run_id');
+        $count = 0;
+        foreach ($ids as $runId) {
+            $row = RunScientificProcessing::query()->whereKey($runId)->firstOrFail();
+            try {
+                $count += (int) app(FileSearchProviderLock::class)->exclusive((string) $row->snapshot['provider_project_key'], function () use ($runId) {
+                    return $this->locked($runId, function ($run, $preparation, $processing) {
+                        if ($processing === null || $processing->revoked_at !== null || ! in_array($processing->status, ['waiting', 'active', 'interrupted'], true)
+                            || $processing->lease_expires_at?->gt(now())
+                            || ($processing->lease_token === null && $processing->next_action_at?->gt(now()))) {
+                            return false;
+                        }
+                        if (! in_array($run->status, [AnalysisRunStatus::Queued, AnalysisRunStatus::Running, AnalysisRunStatus::Interrupted], true)) {
+                            return false;
+                        }
+                        Gate::forUser($run->project->user)->authorize('transition', $run);
+                        $stage = RunStage::query()->where('run_id', $run->id)->where('state', '!=', 'completed')->orderBy('position')->lockForUpdate()->first();
+                        if ($stage?->state === 'sending') {
+                            $stage->forceFill(['state' => 'uncertain', 'error_code' => 'transport_outcome_unknown'])->save();
+                            $this->interruptLocked($run, $processing, 'transport_outcome_unknown');
+
+                            return false;
+                        }
+                        if ($stage === null || in_array($stage->state, ['uncertain', 'failed', 'blocked'], true)) {
+                            return false;
+                        }
+                        if ($processing->deadline_at?->lte(now())) {
+                            $this->failLocked($run, $processing, 'scientific_deadline');
+
+                            return false;
+                        }
+                        if ($preparation->cleanup_status->value !== 'not_requested') {
+                            $this->failLocked($run, $processing, 'cleanup_started');
+
+                            return false;
+                        }
+                        $processing->forceFill(['lease_token' => null, 'lease_expires_at' => null, 'generation' => $processing->generation + 1,
+                            'next_action_at' => now()->addSeconds(300)])->save();
+                        $this->dispatch($processing);
+
+                        return true;
+                    });
+                });
+            } catch (FileSearchCoordinationException) {
+                // A live physical owner, including an expired DB lease, cannot be replaced.
+            }
+        }
+
+        return $count;
+    }
+
+    private function failure(ScientificContext $claim, string $code): void
+    {
+        $this->locked($claim->runId, function ($run, $preparation, $processing) use ($claim, $code): void {
+            if ($processing === null || $processing->lease_token !== $claim->token || $processing->generation !== $claim->generation) {
+                return;
+            }
+            $stage = RunStage::query()->whereKey($claim->stageId)->lockForUpdate()->firstOrFail();
+            if ($stage->state === 'completed') {
+                return;
+            }
+            if ($stage->state === 'sending') {
+                $stage->forceFill(['state' => 'uncertain', 'error_code' => 'transport_outcome_unknown'])->save();
+                $this->interruptLocked($run, $processing, 'transport_outcome_unknown');
+            } elseif ($stage->state === 'response_recorded' && in_array($code, ['lease_lost', 'scientific_processing_error'], true)) {
+                $this->interruptLocked($run, $processing, $code);
+            } elseif (in_array($code, ['lease_lost', 'scientific_processing_error'], true)) {
+                $this->interruptLocked($run, $processing, $code);
+            } else {
+                $stage->forceFill(['state' => 'failed', 'error_code' => $code])->save();
+                $this->failLocked($run, $processing, $code);
+            }
+        });
+    }
+
+    public function interruptLocked(AnalysisRun $run, RunScientificProcessing $processing, string $code): void
+    {
+        if ($run->status === AnalysisRunStatus::Running) {
+            $run->transitionTo(AnalysisRunStatus::Interrupted, $code);
+            $run->save();
+        }
+        $processing->forceFill(['status' => 'interrupted', 'error_code' => $code, 'lease_token' => null, 'lease_expires_at' => null,
+            'next_action_at' => $code === 'transport_outcome_unknown' ? null : now()->addSeconds(300)])->save();
+    }
+
+    public function failLocked(AnalysisRun $run, RunScientificProcessing $processing, string $code): void
+    {
+        if (in_array($run->status, [AnalysisRunStatus::Queued, AnalysisRunStatus::Running, AnalysisRunStatus::Interrupted], true)) {
+            $run->transitionTo(AnalysisRunStatus::Failed, $code);
+            $run->save();
+        }
+        $processing->forceFill(['status' => 'failed', 'error_code' => $code, 'lease_token' => null, 'lease_expires_at' => null, 'next_action_at' => null])->save();
+    }
+
+    /** Called under project/run/preparation locks by cancellation and revocation. */
+    public function stopLocked(AnalysisRun $run, bool $revoked): void
+    {
+        $processing = RunScientificProcessing::query()->whereKey($run->id)->lockForUpdate()->first();
+        if ($processing === null) {
+            return;
+        }
+        foreach (RunStage::query()->where('run_id', $run->id)->whereIn('state', ['pending', 'prepared', 'sending'])->lockForUpdate()->get() as $stage) {
+            $stage->forceFill(['state' => $stage->state === 'sending' ? 'uncertain' : 'blocked',
+                'error_code' => $stage->state === 'sending' ? 'transport_outcome_unknown' : ($revoked ? 'revoked' : 'cancelled')])->save();
+        }
+        $processing->forceFill(['status' => ($revoked || $processing->revoked_at !== null) ? 'revoked' : 'cancelled', 'revoked_at' => $processing->revoked_at ?? ($revoked ? now() : null),
+            'generation' => $processing->generation + 1, 'next_action_at' => null])->save();
+        // Keep the lease: fencing is not proof that the process has terminated.
+    }
+
+    /** Recheck mutable documentary guards under the already-held row locks; no file IO. */
+    public function assertReady(RunFileSearch $preparation): void
+    {
+        if ($preparation->preparation_status->value !== 'ready' || $preparation->cleanup_status->value !== 'not_requested'
+            || $preparation->getAttribute('lease_token') !== null || $preparation->getAttribute('error_code') !== null
+            || $preparation->providerControl?->getAttribute('pause_code') !== null || $preparation->providerControl?->getAttribute('busy_token') !== null
+            || $preparation->documents()->where('status', '!=', 'active')->exists()
+            || $preparation->documents()->whereNotNull('error_code')->exists()
+            || $preparation->operations()->where('state', 'prepared')->whereDoesntHave('observations', fn ($query) => $query->whereIn('state', ['confirmed', 'rejected']))->exists()) {
+            throw new ScientificFailure('documentary_state_changed');
+        }
+        VerificationCheckpoint::assertEvidence($preparation, complete: true);
+    }
+
+    public function independent(): void
+    {
+        if (DB::transactionLevel() !== 0) {
+            throw new ScientificFailure('independent_transaction_required');
+        }
+    }
+}

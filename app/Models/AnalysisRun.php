@@ -50,6 +50,10 @@ class AnalysisRun extends Model
             if ($run->isDirty(['id', 'project_id', 'idempotency_key', 'input_fingerprint', 'topic_snapshot', 'configuration_snapshot', 'created_at'])) {
                 throw new LogicException('Analysis input snapshots are immutable.');
             }
+            if ($run->isDirty('status') && $run->status === AnalysisRunStatus::Completed
+                && RunScientificProcessing::query()->whereKey($run->id)->exists()) {
+                throw new LogicException('Integrated completion requires P5/P6, not implemented in increment 1.');
+            }
             $original = AnalysisRunStatus::from($run->getRawOriginal('status'));
             if ($run->isDirty('status') && ! $original->canTransitionTo($run->status)) {
                 throw new LogicException('Invalid analysis state transition.');

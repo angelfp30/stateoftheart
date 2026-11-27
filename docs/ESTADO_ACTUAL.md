@@ -1,61 +1,50 @@
 # Estado operativo de Stateoftheart
 
-Actualizado: 26 de noviembre de 2026. [Fotografía anterior](ESTADO_ANTES_P6_2026_11_26.md).
+Actualizado: 26 de noviembre de 2026. [Fotografía anterior](ESTADO_ANTES_INTEGRACION_1_2026_11_26.md).
 
 ## Punto de partida
 
-- P5 publicado y CI funcional aprobado según confirmación manual del responsable. No se repiten consultas remotas.
-- HEAD inicial P6: `8d8f31f78c5dc7665e472319347c494ea76fd878`, árbol limpio; incluye el incremento independiente de empaquetado frontend posterior a P5. Se conserva sin modificaciones.
-- AWS funciona con despliegue manual según el responsable; la automatización queda aplazada por practicidad. Esta actualización supera el estado de preproducción de la fotografía anterior, sin nueva verificación remota.
-- Autorizado P6 simulado: trazabilidad de afirmaciones desde P1–P5 y los mismos bloques estables P4. Sin orquestación integral, DOCX, interfaces ni fichas de expertos. P6 simulado aprobado; staging y commit local de los nueve archivos autorizados. Sin push ni otro incremento.
+- P6 publicado y CI funcional aprobado según confirmación manual del responsable; no se repiten consultas remotas.
+- HEAD inicial: `3fd815dd4cb46acdcdbfe6cfcc68ab447c19d6ea`, árbol limpio.
+- AWS funciona con despliegue manual; automatización aplazada. Sin cambios de infraestructura o CI/CD.
+- Incremento 1 aprobado por el responsable: persistencia/admisión/F2.4–P4 simulado. Autorizados staging y commit local exclusivamente de sus 30 archivos; sin push ni inicio de otro incremento.
+- Metodología vigente: cinco áreas, 25 corpus de siete artículos, 175 artículos. Siete no es una restricción funcional: mínimo cinco y máximo 50 por proyecto, con selecciones variables. Corpus sintético aprobado de cinco intacto.
 
-## Incremento P6
+## Incremento 1 de integración
 
-- Servicios nuevos en `app/Services/Claims/`: prompt `p6-scientific-claims-traceability-v1`, proyección/validador y sesión simulada con el patrón existente.
-- Obtiene y retiene P5 íntegro, incluyendo P1–P4. No acepta paquetes externos como autoridad. Revalida propietario, sesión, originales e inventario antes/después de P6 y en consultas retenidas; P1–P5 no se reescriben.
-- Usa exactamente los mismos bloques P4 y conserva sus hashes. Si P5 respondió inválidamente pero P4 es técnicamente válido, P6 puede anotar P4: P5 no es un filtro científico de afirmaciones.
-- Registra `claim_text`, `source_text`, `block_ref`, candidatos documentales, hallazgos y propuesta de respaldo, incluso sin citas/evidencia. Prompt exige atomicidad e inclusión de afirmaciones nuevas; su cumplimiento semántico sigue pendiente.
-- Deriva documentos, fragmentos, originales y páginas desde P1; el modelo no puede inventar esos campos. Página del proveedor ausente o no concordante queda `null`, conservando la observación y las páginas localizadas por P1 por separado.
-- Referencias candidatas inexistentes/ajenas conservan la afirmación con defecto referencial y sin enlace fabricado. Un bloque inexistente, cita de origen ilocalizable o esquema inválido impide publicar registros anclados; propuesta/respuesta se conserva privadamente.
-- IDs/hash y paquetes completos reutilizables para futuros reportes. Sin persistencia productiva, métricas nuevas, puntuaciones externas o cálculo de TH.
-- Contrato y muestra: [P6](F2_5.md#continuidad-científica-p6--26-de-noviembre-de-2026).
+- Dos tablas nuevas y una migración aditiva: `run_scientific_processing` y `run_stages`. AnalysisRun conserva la identidad y snapshots v2 históricos.
+- Admisión interna `RequestScientificProcessing`, job `AdvanceScientificProcessing` sobre database, lector privado y `scientific:recover-dispatches`. Sin rutas, interfaz ni worker adicional.
+- Cada unidad consume antecedentes persistidos; no reconstruye por HTTP las fases confirmadas. Prompts/esquemas/modelo archivados, bloques P4 estables y resultados privados recuperables.
+- Ready sigue siendo técnico. Solo una continuación admitida puede pasar a running tras verificar C6, selección, originales, propietario y ausencia de conflictos.
+- P4 correcto deja `awaiting_p5_p6` y AnalysisRun `interrupted/integration_pending`; no se permite completed. P5/P6 integrados quedan para el segundo incremento.
+- Transacciones breves, sin locks de filas durante HTTP. Exclusión física del proveedor, lease y generación impiden publicaciones obsoletas. Lease caducado no acredita terminación; envíos sin respuesta duradera quedan inciertos y sin reenvío automático.
+- Cancelación, revocación, recuperación y limpieza coordinadas; originales y resultados conservados. Lectura histórica autorizada independiente de la disponibilidad posterior del store.
+- Presupuestos científicos separados de preparación: 2 MiB por petición/respuesta, 16 MiB de entradas, 64 MiB de persistencia lógica y 3600 s desde inicio, sin reiniciarlos al recuperar. Sin truncamiento silencioso.
+- Recorrido hasta P4: 13 llamadas para cinco y 17 para siete; flujo completo futuro: 15/19. Máximo 50: 105 llamadas futuras, capacidad integral aún no acreditada.
+- Contratos, decisiones, restricciones y despliegue: [incremento 1](INTEGRACION_CIENTIFICA_1.md).
 
-## Determinismo y revisión pendiente
+## Validación
 
-- Determinista: estructura, IDs, tipo de bloque, cita de origen localizable con normalización solo de espacio, duplicados y procedencia original de los enlaces.
-- Coteja etiquetas explícitas frente a documentos candidatos y señala discrepancias. Detecta tokens numéricos no presentes en fragmentos candidatos, conservando signos; esto no verifica atribución, dirección expresada en palabras, unidades o cálculos.
-- Las expresiones de alcance detectadas por un disparador léxico generan revisión, no un juicio automático de generalización injustificada; la ausencia de aviso tampoco acredita corrección.
-- Cobertura por párrafo: registros vinculados y segmentos de texto no cubiertos. Incluso `text_spans_covered` conserva `semantic_coverage=not_verified` y revisión obligatoria; no acredita atomicidad ni exhaustividad científica. Encabezados no obligan a fabricar afirmaciones.
-- `sufficient`, `partial`, `ambiguous`, `absent`, `contradictory` son propuestas semánticas del modelo. `assessment_note` explica límites; no son calificaciones externas ni decisiones automáticas de verdad/alucinación.
-- `scientifically_approved=false`, `semantic_review=required`, `scientific_verification=not_performed`. Pendientes: atomicidad y cobertura científica, fidelidad al texto, respaldo, atribución, cifras/unidades/alcance, contradicciones y limitaciones. Ausencia de candidato no equivale a alucinación confirmada.
-- Conformidad operativa y proveedor real pendientes; Linux conserva `failure-db-lock`, `query-db-lock`, `http-timeout-descendants` y requisitos Ubuntu históricos. No se investigan en este incremento.
-
-## Garantías
-
-- Solo testing, PostgreSQL `stateoftheart_testing`, HTTP fake y bloqueo de peticiones inesperadas sin exenciones de URL. Gemini/File Search reales deshabilitados; no se leen credenciales.
-- Un POST P6, sin herramientas, claves, reintentos, redirecciones, store o background. Límites técnicos heredados de simulación: 5/15 s, 16384 tokens de salida y 2 MiB de respuesta. Conserva fallos y resultado de transporte incierto.
-- Corpus sintético aprobado intacto. Simulador basado solo en la petición; expectativas independientes contrastadas después de las llamadas. Las pruebas simuladas no acreditan calidad del modelo real ni funcionamiento Linux.
-- `processing_enabled=false`, AnalysisRun `queued`, `started_at=null`, permisos y barreras sin cambios. Congelación por sesión/artefacto privado, sin habilitar procesamiento productivo.
-
-## Comprobaciones y entrega
-
-- P6 con corpus aprobado: **41/41 pruebas y 658 aserciones**. Suite unitaria final ampliada: **35/35 y 124 aserciones**. Regresión P5 portable: **40/40 y 340 aserciones**. Las ejecuciones se solapan y no se suman.
-- PHPStan completo: cero errores. Pint de los seis PHP nuevos aprobado. Markdown, enlaces/anclas locales, conservación histórica y diff comprobados. Se reutilizan validaciones anteriores fuera del impacto; código P1–P5, corpus, dependencias, infraestructura y CI/CD intactos.
-- Evidencias privadas ignoradas en `storage/app/private/p6-claims/`, incluido paquete del corpus y logs; no se importan a desarrollo ni se versionan.
-- P6 simulado aprobado; cierre mediante staging y commit local autorizados de nueve archivos. Se reutilizan las validaciones aprobadas sin repetirlas. Permanecen documentados los pendientes de validación semántica, científica real y conformidad operativa. Sin push ni otro incremento.
+- 31 casos integrados verificados: última pasada conjunta 30/31, único fallo de expectativas Unicode corregido y aprobado en repetición focalizada 1/1 (19 aserciones); se reutilizan los otros 30 resultados vigentes. Pasada portátil anterior 28/28 (130). No se suman repeticiones.
+- Regresiones individuales/guardas 52/52 (837 aserciones); coordinación/estados y continuidad P6 46/46 (757). Pint, PHPStan completo, Markdown, UTF-8, enlaces, histórico y diff aprobados.
+- Medición hasta P4: cinco del corpus aprobado, 13 llamadas, 283248 bytes de peticiones y 834464 de persistencia lógica; siete técnicos, 17 llamadas, 179560 y 535536 bytes. No son consumo real de tokens, costo o disco total.
+- Para 50, el fake documental requiere al menos 153 peticiones frente al techo conservado de 86; además rigen límites de proyección, almacenamiento y plazo. Capacidad integral no acreditada, limitación aceptada por el responsable; presupuestos provisionales, sin ampliarlos ni investigar ahora esa capacidad y sin truncar evidencia.
+- Testing/PostgreSQL stateoftheart_testing, HTTP fake y bloqueo de solicitudes inesperadas. Suites de reconstrucción de BD secuenciales.
+- Evidencia privada ignorada en `storage/app/private/scientific-integration/`.
+- `processing_enabled=false`, transportes Gemini/File Search reales cerrados y contexto integrado exclusivamente testing. Sin lectura de credenciales reales.
+- Permanecen revisión semántica/científica, conformidad del proveedor y pendientes operativos Linux; no investigados ni acreditados por esta simulación.
 
 ## Impacto en despliegue
 
 - Dependencias: ninguna nueva.
-- Migraciones: ninguna.
-- Variables de entorno: sin cambios; `EVIDENCE_CORPUS_PATH` existente se usa temporalmente solo en pruebas.
-- Workers o colas: sin cambios; sin nuevos jobs.
-- Almacenamiento: sin cambios de configuración o requisitos; artefactos privados ignorados en el almacenamiento existente.
-- Permisos: sin cambios.
-- Otros requisitos operativos: ninguno nuevo. AWS, infraestructura, CI/CD y transporte real sin modificaciones.
+- Migraciones: una aditiva con dos tablas; aplicada solo por las suites en testing. Desarrollo/AWS sin migraciones ejecutadas.
+- Cola: job nuevo sobre database; ningún worker, conexión, scheduler o servicio adicional. Recuperador testing sin HTTP.
+- Variables: ninguna nueva de producción; corpus mediante EVIDENCE_CORPUS_PATH temporal y config de fixtures.
+- Almacenamiento: PostgreSQL privado acotado por presupuesto lógico y evidencia privada ignorada; sin copias de PDF ni almacenamiento público nuevo.
+- Sin DOCX, interfaces, fichas, infraestructura o CI/CD. Incremento 2 pendiente. Cierre aprobado mediante staging y commit local de los 30 archivos del incremento, excluyendo corpus, evidencias privadas, logs, secretos y artefactos de testing. Se reutilizan las validaciones aprobadas; sin push.
 
 ## Histórico
 
-- [P1–P6](F2_5.md), [P5](ESTADO_HASTA_P5_2026_11_26.md).
-- [Artefacto frontend y despliegue manual](DESPLIEGUE_FRONTEND_AWS.md).
-- [Recuperación F2.4](F2_4.md), [invariantes y Linux](F2_3.md).
+- [P6 y estado anterior](ESTADO_ANTES_INTEGRACION_1_2026_11_26.md), [P1–P6 individuales](F2_5.md).
+- [F2.4](F2_4.md), [F2.3](F2_3.md), [F2.2](F2_2.md).
+- [Despliegue manual frontend](DESPLIEGUE_FRONTEND_AWS.md).

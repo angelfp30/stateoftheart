@@ -248,7 +248,9 @@ trait PreparesFileSearchDocuments
             && $policy['document_window_seconds'] === 300
             && ($policy['preparation_window_seconds'] === 1800
                 || (FileSearchSimulation::inventoryRequested() && $policy === OperationalPolicy::inventorySimulation()
-                    && $preparation->run->runDocuments()->count() === 5));
+                    && ($preparation->run->runDocuments()->count() === 5
+                        || (app()->environment('testing') && config('file_search.simulate_scientific_preparation') === true
+                            && $preparation->run->runDocuments()->count() >= 5 && $preparation->run->runDocuments()->count() <= 50))));
     }
 
     private function claimDocument(int $runId, int $documentId, FileSearchProviderLease $lease, float $started): ?FileSearchClaim

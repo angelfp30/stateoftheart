@@ -3,7 +3,10 @@
 namespace App\Services\Extraction;
 
 use App\Models\AnalysisRun;
+use App\Models\RunDocument;
 use App\Models\User;
+use App\Services\Analysis\ScientificContext;
+use App\Services\Analysis\ScientificResults;
 use App\Services\Evidence\SimulatedEvidenceRetrieval;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Gate;
@@ -27,14 +30,15 @@ final class SimulatedP1Extraction
         Gate::forUser($owner)->authorize('view', $current);
         $selected = $current->runDocuments()->whereKey($runDocumentId)->firstOrFail();
         $retriever = app(SimulatedEvidenceRetrieval::class);
-        $retrieval = $retriever->handle($owner, $current,
-            'Recupera pasajes literales de contexto del estudio, objetivo, metodología, población, muestra, resultados, limitaciones, trabajo futuro y brechas declaradas solo del recurso '.$selected->fileSearch?->getAttribute('remote_document_name').'. No compares artículos ni infieras datos.', $model);
+        $retrieval = ScientificContext::current() === null
+            ? $retriever->handle($owner, $current, self::question($selected), $model)
+            : app(ScientificResults::class)->get($owner, $current, 'F2.4', $selected->id);
         // Only this article's complete, attributable observations enter the scientific prompt.
         $evidence = array_values(array_filter($retrieval['items'], fn ($item) => $item['status'] === 'attributable'
             && $item['run_document_id'] === $selected->id && $item['document_id'] === $selected->document_id));
         $validator = new P1ResultValidator;
         $documentRef = 'document:'.$selected->document_id;
-        $prompt = P1Prompt::snapshot();
+        $prompt = ScientificContext::prompt('P1', P1Prompt::snapshot());
         $request = null;
         $body = null;
         $httpStatus = null;
@@ -44,18 +48,17 @@ final class SimulatedP1Extraction
             $context = ['run_id' => $current->id, 'topic' => $current->topic_snapshot,
                 'run_document_id' => $selected->id, 'document_ref' => $documentRef,
                 'metadata' => ['original_name' => $selected->original_name_snapshot],
-                'fields' => P1Prompt::FIELDS,
+                'fields' => $prompt['fields'],
                 'evidence' => array_map(fn ($item) => ['id' => $item['id'], 'fragment' => $item['fragment']], $evidence)];
             $request = ['model' => $model, 'store' => false, 'background' => false,
-                'system_instruction' => P1Prompt::INSTRUCTION,
+                'system_instruction' => $prompt['instruction'],
                 'input' => json_encode($context, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-                'response_format' => ['type' => 'text', 'mime_type' => 'application/json', 'schema' => P1Prompt::schema()],
+                'response_format' => ['type' => 'text', 'mime_type' => 'application/json', 'schema' => $prompt['schema']],
                 'generation_config' => ['max_output_tokens' => 8192, 'thinking_level' => 'low']];
             $retriever->assertCurrent($owner, $current, $retrieval);
             try {
                 // No tools, external sources, credentials, redirects or automatic retries in P1.
-                $response = Http::acceptJson()->connectTimeout(5)->timeout(15)
-                    ->withOptions(['allow_redirects' => false])->post(self::ENDPOINT, $request);
+                $response = ScientificContext::post('P1', $request);
                 $body = $response->body();
                 $httpStatus = $response->status();
                 $evaluation = ! $response->successful() ? $validator->invalid('http_failure')
@@ -87,6 +90,11 @@ final class SimulatedP1Extraction
             'response_body' => $body, 'response_sha256' => $body === null ? null : hash('sha256', $body),
             'http_status' => $httpStatus, 'evaluated_at' => now()->toIso8601String(),
             'scientific_verification' => 'not_performed', 'semantic_review' => 'required', ...$evaluation];
+    }
+
+    public static function question(RunDocument $selected): string
+    {
+        return 'Recupera pasajes literales de contexto del estudio, objetivo, metodología, población, muestra, resultados, limitaciones, trabajo futuro y brechas declaradas solo del recurso '.$selected->fileSearch?->getAttribute('remote_document_name').'. No compares artículos ni infieras datos.';
     }
 
     /** @param list<array<string, mixed>> $evidence

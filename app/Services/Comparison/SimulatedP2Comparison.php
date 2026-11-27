@@ -4,6 +4,8 @@ namespace App\Services\Comparison;
 
 use App\Models\AnalysisRun;
 use App\Models\User;
+use App\Services\Analysis\ScientificContext;
+use App\Services\Analysis\ScientificResults;
 use App\Services\Evidence\SimulatedEvidenceRetrieval;
 use App\Services\Extraction\SimulatedP1Extraction;
 use Illuminate\Http\Client\ConnectionException;
@@ -41,7 +43,9 @@ final class SimulatedP2Comparison
         }
         $inputs = [];
         foreach ($current->runDocuments()->orderBy('id')->get() as $selected) {
-            $inputs[] = app(SimulatedP1Extraction::class)->handle($owner, $current, $selected->id, $model);
+            $inputs[] = ScientificContext::current() === null
+                ? app(SimulatedP1Extraction::class)->handle($owner, $current, $selected->id, $model)
+                : app(ScientificResults::class)->get($owner, $current, 'P1', $selected->id);
         }
         if (count($inputs) < 5) {
             throw new LogicException('P2 requires the complete prepared selection.');
@@ -83,19 +87,18 @@ final class SimulatedP2Comparison
         $request = null;
         $body = null;
         $httpStatus = null;
-        $prompt = P2Prompt::snapshot();
+        $prompt = ScientificContext::prompt('P2', P2Prompt::snapshot());
         if ($eligible < 2 && ! $hasDeclaredGap) {
             $evaluation = $validator->invalid('insufficient_p1_documents');
         } else {
             $request = ['model' => $model, 'store' => false, 'background' => false,
-                'system_instruction' => P2Prompt::INSTRUCTION,
+                'system_instruction' => $prompt['instruction'],
                 'input' => json_encode($context, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-                'response_format' => ['type' => 'text', 'mime_type' => 'application/json', 'schema' => P2Prompt::schema()],
+                'response_format' => ['type' => 'text', 'mime_type' => 'application/json', 'schema' => $prompt['schema']],
                 'generation_config' => ['max_output_tokens' => 8192, 'thinking_level' => 'low']];
             $this->assertCurrent($owner, $run);
             try {
-                $response = Http::acceptJson()->connectTimeout(5)->timeout(15)
-                    ->withOptions(['allow_redirects' => false])->post(self::ENDPOINT, $request);
+                $response = ScientificContext::post('P2', $request);
                 $body = $response->body();
                 $httpStatus = $response->status();
                 $evaluation = ! $response->successful() ? $validator->invalid('http_failure')

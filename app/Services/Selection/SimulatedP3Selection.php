@@ -4,6 +4,8 @@ namespace App\Services\Selection;
 
 use App\Models\AnalysisRun;
 use App\Models\User;
+use App\Services\Analysis\ScientificContext;
+use App\Services\Analysis\ScientificResults;
 use App\Services\Comparison\SimulatedP2Comparison;
 use App\Services\Evidence\SimulatedEvidenceRetrieval;
 use Illuminate\Http\Client\ConnectionException;
@@ -40,7 +42,9 @@ final class SimulatedP3Selection
 
             return $this->p2;
         }
-        $this->p2 = app(SimulatedP2Comparison::class)->handle($owner, $current, $model);
+        $this->p2 = ScientificContext::current() === null
+            ? app(SimulatedP2Comparison::class)->handle($owner, $current, $model)
+            : app(ScientificResults::class)->get($owner, $current, 'P2');
         $this->session = $session;
         $this->assertCurrent($owner, $current);
 
@@ -55,7 +59,7 @@ final class SimulatedP3Selection
             return $this->result;
         }
         $validator = new P3ResultValidator;
-        $prompt = P3Prompt::snapshot();
+        $prompt = ScientificContext::prompt('P3', P3Prompt::snapshot());
         $request = null;
         $body = null;
         $httpStatus = null;
@@ -73,13 +77,12 @@ final class SimulatedP3Selection
                 'conditions' => ['comparative_axis_min_documents' => 2, 'no_writing' => true,
                     'scientific_verification' => 'not_performed', 'semantic_review' => 'required']];
             $request = ['model' => $model, 'store' => false, 'background' => false,
-                'system_instruction' => P3Prompt::INSTRUCTION, 'input' => json_encode($context, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-                'response_format' => ['type' => 'text', 'mime_type' => 'application/json', 'schema' => P3Prompt::schema()],
+                'system_instruction' => $prompt['instruction'], 'input' => json_encode($context, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                'response_format' => ['type' => 'text', 'mime_type' => 'application/json', 'schema' => $prompt['schema']],
                 'generation_config' => ['max_output_tokens' => 16384, 'thinking_level' => 'low']];
             $this->assertCurrent($owner, $run);
             try {
-                $response = Http::acceptJson()->connectTimeout(5)->timeout(15)
-                    ->withOptions(['allow_redirects' => false])->post(self::ENDPOINT, $request);
+                $response = ScientificContext::post('P3', $request);
                 $body = $response->body();
                 $httpStatus = $response->status();
                 $evaluation = ! $response->successful() ? $validator->invalid('http_failure')

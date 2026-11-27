@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\RunFileSearch;
+use App\Services\Analysis\ScientificProcessing;
 use App\Services\FileSearch\FileSearchAdmission;
 use App\Services\FileSearch\FileSearchSimulation;
 use App\Services\FileSearch\FileSearchStoreCreation;
@@ -40,6 +41,7 @@ class AdvanceFileSearchPreparation implements ShouldQueue
         FileSearchTrial::entry($this->runId);
         if (FileSearchSimulation::documentsRequested() && RunFileSearch::query()->whereKey($this->runId)->whereNotNull('remote_store_name')->exists()) {
             app(FileSearchAdmission::class)->advanceDocument($this->runId);
+            app(ScientificProcessing::class)->wake($this->runId);
             if (app(FileSearchTrial::class)->signed() && RunFileSearch::query()->findOrFail($this->runId)->preparation_status->value === 'ready') {
                 app(FileSearchTrialEvidence::class)->capture($this->runId, 'A');
             }

@@ -4,6 +4,8 @@ namespace App\Services\Writing;
 
 use App\Models\AnalysisRun;
 use App\Models\User;
+use App\Services\Analysis\ScientificContext;
+use App\Services\Analysis\ScientificResults;
 use App\Services\Evidence\SimulatedEvidenceRetrieval;
 use App\Services\Selection\SimulatedP3Selection;
 use Illuminate\Http\Client\ConnectionException;
@@ -40,7 +42,9 @@ final class SimulatedP4Writing
 
             return $this->p3;
         }
-        $this->p3 = app(SimulatedP3Selection::class)->handle($owner, $current, $model);
+        $this->p3 = ScientificContext::current() === null
+            ? app(SimulatedP3Selection::class)->handle($owner, $current, $model)
+            : app(ScientificResults::class)->get($owner, $current, 'P3');
         $this->session = $session;
         $this->assertCurrent($owner, $current);
 
@@ -55,7 +59,7 @@ final class SimulatedP4Writing
             return $this->result;
         }
         $validator = new P4ResultValidator;
-        $prompt = P4Prompt::snapshot();
+        $prompt = ScientificContext::prompt('P4', P4Prompt::snapshot());
         $request = null;
         $scope = null;
         $body = null;
@@ -69,14 +73,13 @@ final class SimulatedP4Writing
             $context = ['run_id' => $run->id, 'topic' => $run->fresh()->topic_snapshot,
                 'p3_result_ref' => $p3['id'], 'selection_sha256' => $p3['selection_sha256'], ...$scope];
             $request = ['model' => $model, 'store' => false, 'background' => false,
-                'system_instruction' => P4Prompt::INSTRUCTION,
+                'system_instruction' => $prompt['instruction'],
                 'input' => json_encode($context, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-                'response_format' => ['type' => 'text', 'mime_type' => 'application/json', 'schema' => P4Prompt::schema()],
+                'response_format' => ['type' => 'text', 'mime_type' => 'application/json', 'schema' => $prompt['schema']],
                 'generation_config' => ['max_output_tokens' => 16384, 'thinking_level' => 'low']];
             $this->assertCurrent($owner, $run);
             try {
-                $response = Http::acceptJson()->connectTimeout(5)->timeout(15)
-                    ->withOptions(['allow_redirects' => false])->post(self::ENDPOINT, $request);
+                $response = ScientificContext::post('P4', $request);
                 $body = $response->body();
                 $httpStatus = $response->status();
                 $evaluation = ! $response->successful() ? $validator->invalid('http_failure')

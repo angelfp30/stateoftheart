@@ -57,7 +57,7 @@ final class EvidenceRetrievalFixtures
     }
 
     /** Actual F2.3 C3/C4/C6 preparation with HTTP fake, never a forged ready row. */
-    public static function ready(?array $samples = null): array
+    public static function ready(?array $samples = null, ?\Closure $onRequested = null): array
     {
         Storage::fake('documents', ['throw' => true]);
         Bus::fake();
@@ -75,6 +75,11 @@ final class EvidenceRetrievalFixtures
         }
         $run = app(CreateAnalysisRun::class)->handle($project->user, $project, AnalysisRunFixtures::ids($project), (string) Str::uuid(), AnalysisConfiguration::documentSimulation());
         $preparation = app(RequestFileSearchPreparation::class)->handle($project->user, $run);
+        if ($onRequested !== null) {
+            config(['file_search.allow_real' => false, 'gemini.allow_real' => false]);
+            $onRequested($run, $preparation);
+            config(['file_search.allow_real' => true]);
+        }
         $clock = new InventorySimulationClock(CarbonImmutable::parse(DB::selectOne('select clock_timestamp() as instant')->instant));
         app()->instance(FileSearchDocumentClock::class, $clock);
         $provider = new FileSearchTrialFakeProvider($run->id);

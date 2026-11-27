@@ -8,6 +8,7 @@ use App\Models\FileSearchOperation;
 use App\Models\FileSearchProviderControl;
 use App\Models\Project;
 use App\Models\RunFileSearch;
+use App\Models\RunScientificProcessing;
 use App\Models\User;
 use App\Services\Analysis\AnalysisConfiguration;
 use Carbon\CarbonImmutable;
@@ -217,6 +218,10 @@ trait CleansFileSearch
         $key = $preparation->getAttribute('provider_project_key');
         $this->locks->assertHeld((string) $key, $lease);
         $control = FileSearchProviderControl::query()->whereKey($key)->lockForUpdate()->firstOrFail();
+        $scientific = RunScientificProcessing::query()->whereKey($runId)->lockForUpdate()->first();
+        if ($scientific !== null && in_array($scientific->status, ['waiting', 'active', 'interrupted', 'awaiting_p5_p6'], true)) {
+            throw new FileSearchCoordinationException('scientific_processing_active');
+        }
         $policy = OperationalPolicy::configured(config('file_search.provider_project_key'), config('file_search.operational_policy'));
         if ($key !== config('file_search.provider_project_key') || $preparation->getAttribute('requested_by_user_id') !== $user->id
             || OperationalPolicy::validate($preparation->execution_policy_snapshot) !== $policy || OperationalPolicy::validate($control->policy_snapshot) !== $policy) {
