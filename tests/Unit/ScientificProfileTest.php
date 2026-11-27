@@ -54,3 +54,14 @@ test('snapshot fingerprint ignores object ordering and preserves list order', fu
     expect(ScientificProfile::fingerprint(['b' => 2, 'a' => [1, 2]]))->toBe(ScientificProfile::fingerprint(['a' => [1, 2], 'b' => 2]))
         ->and(ScientificProfile::fingerprint(['a' => [1, 2]]))->not->toBe(ScientificProfile::fingerprint(['a' => [2, 1]]));
 });
+
+test('scientific compatibility rejects unsupported snapshot and phase schema versions without fallback', function (string $part) {
+    $snapshot = ScientificProfile::snapshot('gemini-4-hydrogen', 5);
+    ScientificProfile::assertCompatible($snapshot);
+    if ($part === 'snapshot') {
+        $snapshot['version'] = 99;
+    } else {
+        $snapshot['prompts'][$part]['schema_version'] = 99;
+    }
+    expect(fn () => ScientificProfile::assertCompatible($snapshot))->toThrow(ScientificFailure::class, 'incompatible_tail_snapshot');
+})->with(['snapshot', 'F2.4', 'P1', 'P5', 'P6']);

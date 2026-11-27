@@ -51,7 +51,7 @@ final class RunStage extends Model
                 throw new LogicException('Invalid scientific unit transition.');
             }
             if ($row->isDirty(['id', 'run_id', 'run_document_id', 'stage', 'position', 'created_at'])
-                || ($row->getRawOriginal('state') === 'completed' && $row->isDirty())) {
+                || (in_array($row->getRawOriginal('state'), ['completed', 'failed', 'uncertain', 'blocked'], true) && $row->isDirty())) {
                 throw new LogicException('Scientific unit identity and confirmed results are immutable.');
             }
             foreach (['request_body', 'request_sha256', 'response_body', 'response_sha256', 'result_body', 'result_sha256', 'dependencies', 'sending_at'] as $field) {

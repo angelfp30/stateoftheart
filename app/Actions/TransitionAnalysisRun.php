@@ -33,7 +33,7 @@ class TransitionAnalysisRun
             }
             if (RunScientificProcessing::query()->whereKey($current->id)->exists()) {
                 if (! in_array($next, [AnalysisRunStatus::Cancelled, AnalysisRunStatus::Failed], true)) {
-                    throw new LogicException('Integrated transitions belong to the scientific coordinator; P5/P6 are pending.');
+                    throw new LogicException('Integrated transitions belong to the scientific coordinator.');
                 }
                 app(ScientificProcessing::class)->stopLocked($current, false);
             }

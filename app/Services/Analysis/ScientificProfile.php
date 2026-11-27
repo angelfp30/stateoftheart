@@ -2,9 +2,12 @@
 
 namespace App\Services\Analysis;
 
+use App\Models\RunScientificProcessing;
+use App\Services\Claims\P6Prompt;
 use App\Services\Comparison\P2Prompt;
 use App\Services\Extraction\P1Prompt;
 use App\Services\Selection\P3Prompt;
+use App\Services\Utilization\P5Prompt;
 use App\Services\Writing\P4Prompt;
 use Illuminate\Support\Facades\Http;
 
@@ -46,13 +49,53 @@ final class ScientificProfile
             throw new ScientificFailure('invalid_scientific_input');
         }
 
-        return ['version' => 1, 'implementation_version' => 1, 'simulation_only' => true, 'model' => $model, 'documents' => $documents,
+        return ['version' => 1, 'implementation_version' => 2, 'simulation_only' => true, 'model' => $model, 'documents' => $documents,
             'prompts' => ['F2.4' => ['stage' => 'F2.4', 'version' => 'retrieval-p0-v1', 'instruction' => self::RETRIEVAL_INSTRUCTION,
                 'schema_version' => 1, 'content_hash' => hash('sha256', self::RETRIEVAL_INSTRUCTION)],
-                'P1' => P1Prompt::snapshot(), 'P2' => P2Prompt::snapshot(), 'P3' => P3Prompt::snapshot(), 'P4' => P4Prompt::snapshot()],
+                'P1' => P1Prompt::snapshot(), 'P2' => P2Prompt::snapshot(), 'P3' => P3Prompt::snapshot(), 'P4' => P4Prompt::snapshot(), 'P5' => P5Prompt::snapshot(), 'P6' => P6Prompt::snapshot()],
             'limits' => ['request_bytes' => 2097152, 'response_bytes' => 2097152, 'input_bytes' => 16777216, 'persisted_bytes' => 67108864,
                 'deadline_seconds' => 3600, 'lease_seconds' => 75, 'job_seconds' => 60, 'connect_seconds' => 5, 'http_seconds' => 15,
                 'requests' => 2 * $documents + 5, 'output_tokens' => 10240 * $documents + 73728]];
+    }
+
+    /** The original admission remains byte-for-byte immutable; only previously absent tail prompts can be added.
+     * @return array<string,mixed>
+     */
+    public static function forProcessing(RunScientificProcessing $processing): array
+    {
+        $snapshot = $processing->snapshot;
+        $tail = $processing->continuation_snapshot;
+        if ($tail === null) {
+            return $snapshot;
+        }
+        $fingerprint = $tail['fingerprint'] ?? '';
+        unset($tail['fingerprint']);
+        if (($snapshot['implementation_version'] ?? null) !== 1 || isset($snapshot['prompts']['P5']) || isset($snapshot['prompts']['P6'])
+            || ($tail['version'] ?? null) !== 1 || ($tail['implementation_version'] ?? null) !== 2
+            || ($tail['admission_fingerprint'] ?? null) !== $processing->fingerprint
+            || ($tail['model'] ?? null) !== $snapshot['model'] || array_keys($tail['prompts'] ?? []) !== ['P5', 'P6']
+            || ! is_string($fingerprint) || ! hash_equals($fingerprint, self::fingerprint($tail))) {
+            throw new ScientificFailure('continuation_snapshot_integrity');
+        }
+
+        return [...$snapshot, 'implementation_version' => 2, 'prompts' => [...$snapshot['prompts'], ...$tail['prompts']]];
+    }
+
+    /** A version 1 admission needs an explicitly archived first continuation, never a live prompt fallback.
+     * @param  array<string,mixed>  $snapshot
+     */
+    public static function assertCompatible(array $snapshot): void
+    {
+        if (($snapshot['version'] ?? null) !== 1 || ($snapshot['implementation_version'] ?? null) !== 2
+            || ! isset($snapshot['prompts']['P5']['instruction'], $snapshot['prompts']['P5']['schema'],
+                $snapshot['prompts']['P6']['instruction'], $snapshot['prompts']['P6']['schema'])) {
+            throw new ScientificFailure('incompatible_tail_snapshot');
+        }
+        foreach (['F2.4', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6'] as $stage) {
+            if (($snapshot['prompts'][$stage]['schema_version'] ?? null) !== 1) {
+                throw new ScientificFailure('incompatible_tail_snapshot');
+            }
+        }
     }
 
     /** Reject rather than retain credentials accidentally echoed by an invalid provider response.

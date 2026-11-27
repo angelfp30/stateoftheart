@@ -27,7 +27,7 @@ final class ScientificContext
     /** @return array<string,mixed> */
     public function snapshot(): array
     {
-        return RunScientificProcessing::query()->findOrFail($this->runId)->snapshot;
+        return ScientificProfile::forProcessing(RunScientificProcessing::query()->findOrFail($this->runId));
     }
 
     /** @param array<string,mixed> $default
@@ -56,6 +56,7 @@ final class ScientificContext
         if (! hash_equals($processing->fingerprint, ScientificProfile::fingerprint($processing->snapshot))) {
             throw new ScientificFailure('snapshot_integrity');
         }
+        ScientificProfile::assertCompatible(ScientificProfile::forProcessing($processing));
         if ($processing->status !== 'active' || $processing->revoked_at !== null || $processing->generation !== $this->generation
             || $processing->lease_token !== $this->token || $processing->lease_expires_at?->lte(now())
             || $processing->deadline_at?->lte(now()) || $run->status !== AnalysisRunStatus::Running
@@ -113,11 +114,13 @@ final class ScientificContext
             }
             if ($row->state === 'pending') {
                 $dependencies = RunStage::query()->where('run_id', $run->id)->where('position', '<', $row->position)->orderBy('position')->get();
-                if ($dependencies->contains(fn ($dependency) => $dependency->state !== 'completed')) {
+                if ($dependencies->contains(fn ($dependency) => $dependency->state !== 'completed'
+                    && ! ($stage === 'P6' && $dependency->stage === 'P5' && in_array($dependency->state, ['failed', 'uncertain'], true)))) {
                     throw new ScientificFailure('dependency_incomplete');
                 }
                 $row->forceFill(['state' => 'prepared', 'request_body' => $body, 'request_sha256' => hash('sha256', $body),
-                    'dependencies' => $dependencies->map(fn ($dependency) => ['id' => $dependency->id, 'sha256' => $dependency->result_sha256])->all()]);
+                    'dependencies' => $dependencies->map(fn ($dependency) => ['id' => $dependency->id, 'sha256' => $dependency->result_sha256,
+                        'observation_sha256' => ScientificResults::observationHash($dependency)])->all()]);
                 $bytes = $this->bytes($row);
                 if ($processing->input_bytes + strlen($body) > $limits['input_bytes']
                     || $processing->persisted_bytes + $bytes + (int) ceil($limits['response_bytes'] / 3) * 4 > $limits['persisted_bytes']) {
@@ -197,7 +200,7 @@ final class ScientificContext
     /** @param array<string,mixed> $result */
     public function complete(array $result): void
     {
-        unset($result['retrieval'],$result['p1_results'],$result['p2_result'],$result['p3_result'],$result['request'],$result['response_body']);
+        unset($result['retrieval'],$result['p1_results'],$result['p2_result'],$result['p3_result'],$result['p4_result'],$result['p5_result'],$result['request'],$result['response_body']);
         $body = json_encode($result, JSON_THROW_ON_ERROR);
         ScientificProfile::safe($body);
         app(ScientificProcessing::class)->locked($this->runId, function ($run, $preparation, $processing) use ($result, $body): void {
@@ -222,20 +225,21 @@ final class ScientificContext
             if ($row->stage === 'P4' && ! ($result['technical_valid'] ?? false)) {
                 $error ??= 'invalid_writing';
             }
+            if (in_array($row->stage, ['P5', 'P6'], true) && ! ($result['technical_valid'] ?? false)) {
+                $error ??= 'invalid_traceability';
+            }
             app(ScientificProcessing::class)->assertReady($preparation);
             foreach ($row->dependencies ?? [] as $dependency) {
                 $source = RunStage::query()->where('run_id', $run->id)->whereKey($dependency['id'])->firstOrFail();
-                if ($source->state !== 'completed' || $source->result_sha256 !== $dependency['sha256']
-                    || ! hash_equals((string) $source->result_sha256, hash('sha256', (string) $source->result_body))) {
-                    throw new ScientificFailure('dependency_integrity');
-                }
+                ScientificResults::assertDependency($source, $dependency, $row->stage === 'P6');
             }
             $before = $row->persisted_bytes;
             $row->forceFill(['state' => $error === null ? 'completed' : 'failed', 'error_code' => $error,
                 'result_body' => $body, 'result_sha256' => hash('sha256', $body), 'completed_at' => now()]);
             if ($row->dependencies === null) {
                 $row->dependencies = RunStage::query()->where('run_id', $run->id)->where('position', '<', $row->position)->orderBy('position')->get()
-                    ->map(fn ($dependency) => ['id' => $dependency->id, 'sha256' => $dependency->result_sha256])->all();
+                    ->map(fn ($dependency) => ['id' => $dependency->id, 'sha256' => $dependency->result_sha256,
+                        'observation_sha256' => ScientificResults::observationHash($dependency)])->all();
             }
             $bytes = $this->bytes($row);
             if ($processing->persisted_bytes + $bytes - $before > $processing->snapshot['limits']['persisted_bytes']) {
@@ -244,21 +248,36 @@ final class ScientificContext
             $row->persisted_bytes = $bytes;
             $row->save();
             $processing->persisted_bytes += $bytes - $before;
-            if ($error !== null) {
+            if ($error !== null && $row->stage !== 'P5') {
                 app(ScientificProcessing::class)->failLocked($run, $processing, $error);
 
                 return;
             }
-            $processing->forceFill(['lease_token' => null, 'lease_expires_at' => null, 'generation' => $processing->generation + 1,
-                'next_action_at' => $row->stage === 'P4' ? null : now()->addSeconds(300),
-                'status' => $row->stage === 'P4' ? 'awaiting_p5_p6' : 'active'])->save();
-            if ($row->stage === 'P4') {
-                $run->transitionTo(AnalysisRunStatus::Interrupted, 'integration_pending');
-                $run->save();
-            } else {
-                app(ScientificProcessing::class)->dispatch($processing);
-            }
+            app(ScientificProcessing::class)->afterUnitLocked($run, $processing, $row);
         });
+    }
+
+    public function assertCompletion(AnalysisRun $run): void
+    {
+        if (DB::transactionLevel() === 0 || $run->id !== $this->runId) {
+            throw new ScientificFailure('completion_context_required');
+        }
+        $processing = RunScientificProcessing::query()->findOrFail($run->id);
+        $this->owned($processing, $run->fresh());
+        ScientificProfile::assertCompatible(ScientificProfile::forProcessing($processing));
+        $stages = RunStage::query()->where('run_id', $run->id)->orderBy('position')->get();
+        if ($stages->count() !== 2 * $processing->snapshot['documents'] + 5
+            || $stages->contains(fn ($stage) => $stage->state !== 'completed')
+            || RunStage::query()->findOrFail($this->stageId)->stage !== 'P6') {
+            throw new ScientificFailure('mandatory_results_incomplete');
+        }
+        $p6 = app(ScientificResults::class)->get($run->project->user, $run, 'P6');
+        if (! ($p6['technical_valid'] ?? false) || ! ($p6['p5_result']['technical_valid'] ?? false)
+            || ! ($p6['p5_result']['p4_result']['technical_valid'] ?? false)
+            || $p6['blocks_sha256'] !== $p6['p5_result']['blocks_sha256']
+            || $p6['blocks_sha256'] !== $p6['p5_result']['p4_result']['blocks_sha256']) {
+            throw new ScientificFailure('mandatory_results_incomplete');
+        }
     }
 
     private function bytes(RunStage $row): int

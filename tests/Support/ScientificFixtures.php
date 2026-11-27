@@ -3,8 +3,10 @@
 namespace Tests\Support;
 
 use App\Models\AnalysisRun;
+use App\Services\Claims\P6Prompt;
 use App\Services\Comparison\P2Prompt;
 use App\Services\Selection\P3Prompt;
+use App\Services\Utilization\P5Prompt;
 use App\Services\Writing\P4Prompt;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\Http;
@@ -57,6 +59,8 @@ final class ScientificFixtures
             $input = json_decode($request['input'], true, 512, JSON_THROW_ON_ERROR);
             $instruction = $request['system_instruction'];
             $result = match ($instruction) {
+                P6Prompt::INSTRUCTION => P6Fixtures::model($input),
+                P5Prompt::INSTRUCTION => P5Fixtures::model($input),
                 P4Prompt::INSTRUCTION => P4Fixtures::model($input),
                 P3Prompt::INSTRUCTION => P3Fixtures::model($input),
                 P2Prompt::INSTRUCTION => P2Fixtures::model($input),

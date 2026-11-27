@@ -11,6 +11,7 @@ use App\Models\RunFileSearch;
 use App\Models\RunScientificProcessing;
 use App\Models\RunStage;
 use App\Models\User;
+use App\Services\Claims\SimulatedP6Claims;
 use App\Services\Comparison\SimulatedP2Comparison;
 use App\Services\Documents\DocumentFiles;
 use App\Services\Documents\ProjectFileLock;
@@ -21,6 +22,7 @@ use App\Services\FileSearch\FileSearchProviderLock;
 use App\Services\FileSearch\LocalPreparationWork;
 use App\Services\FileSearch\VerificationCheckpoint;
 use App\Services\Selection\SimulatedP3Selection;
+use App\Services\Utilization\SimulatedP5Utilization;
 use App\Services\Writing\SimulatedP4Writing;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -82,8 +84,20 @@ final class ScientificProcessing
                 return $this->locked($run->id, function ($current, $preparation, $existing) use ($owner, $snapshot, $fingerprint) {
                     Gate::forUser($owner)->authorize('transition', $current);
                     if ($existing !== null) {
-                        if (! hash_equals($existing->fingerprint, $fingerprint)) {
+                        if ($existing->requested_by_user_id !== $owner->id) {
+                            throw new ScientificFailure('owner_changed');
+                        }
+                        if (($existing->snapshot['implementation_version'] ?? null) === 1 && $existing->continuation_snapshot === null) {
+                            $this->freezeContinuationLocked($current, $preparation, $existing);
+                        }
+                        ScientificProfile::assertCompatible(ScientificProfile::forProcessing($existing));
+                        if ($existing->snapshot['model'] !== $snapshot['model']
+                            || ! hash_equals($existing->fingerprint, ScientificProfile::fingerprint($existing->snapshot))) {
                             throw new ScientificFailure('admission_conflict');
+                        }
+
+                        if ($existing->status === 'awaiting_p5_p6') {
+                            $this->continueTailLocked($current, $preparation, $existing);
                         }
 
                         return $existing;
@@ -103,7 +117,7 @@ final class ScientificProcessing
                             (new RunStage)->forceFill(['run_id' => $current->id, 'run_document_id' => $selected->id, 'stage' => $phase, 'position' => ++$position])->save();
                         }
                     }
-                    foreach (['P2', 'P3', 'P4'] as $phase) {
+                    foreach (['P2', 'P3', 'P4', 'P5', 'P6'] as $phase) {
                         (new RunStage)->forceFill(['run_id' => $current->id, 'stage' => $phase, 'position' => ++$position])->save();
                     }
                     $this->dispatch($processing);
@@ -149,9 +163,10 @@ final class ScientificProcessing
             $candidate = AnalysisRun::query()->findOrFail($runId);
             $admission = RunScientificProcessing::query()->findOrFail($runId);
             if ($admission->generation !== $generation || $admission->revoked_at !== null
-                || ! in_array($admission->status, ['waiting', 'active', 'interrupted'], true)) {
+                || ! in_array($admission->status, ['waiting', 'active', 'interrupted', 'awaiting_p5_p6'], true)) {
                 return;
             }
+            ScientificProfile::assertCompatible(ScientificProfile::forProcessing($admission));
             if ($candidate->status === AnalysisRunStatus::Queued && $candidate->fileSearch?->preparation_status->value === 'ready') {
                 try {
                     // Complete original IO before the transaction that records the first start.
@@ -168,7 +183,7 @@ final class ScientificProcessing
             }
             $claim = $this->locked($runId, function ($run, $preparation, $processing) use ($generation) {
                 if ($processing === null || $processing->generation !== $generation || $processing->revoked_at !== null
-                    || ! in_array($processing->status, ['waiting', 'active', 'interrupted'], true) || $processing->lease_token !== null) {
+                    || ! in_array($processing->status, ['waiting', 'active', 'interrupted', 'awaiting_p5_p6'], true) || $processing->lease_token !== null) {
                     return null;
                 }
                 if (! in_array($run->status, [AnalysisRunStatus::Queued, AnalysisRunStatus::Running, AnalysisRunStatus::Interrupted], true)) {
@@ -190,15 +205,16 @@ final class ScientificProcessing
 
                     return null;
                 }
-                if (($processing->snapshot['implementation_version'] ?? null) !== 1) {
-                    throw new ScientificFailure('incompatible_snapshot');
+                ScientificProfile::assertCompatible(ScientificProfile::forProcessing($processing));
+                if ($processing->status === 'awaiting_p5_p6') {
+                    $this->continueTailLocked($run, $preparation, $processing, dispatch: false);
                 }
                 if ($processing->deadline_at?->lte(now())) {
                     $this->failLocked($run, $processing, 'scientific_deadline');
 
                     return null;
                 }
-                $stage = RunStage::query()->where('run_id', $run->id)->where('state', '!=', 'completed')->orderBy('position')->lockForUpdate()->first();
+                $stage = $this->nextStage($run->id);
                 if ($stage === null || ! in_array($stage->state, ['pending', 'prepared', 'response_recorded'], true)) {
                     return null;
                 }
@@ -231,6 +247,8 @@ final class ScientificProcessing
                     'P2' => (new SimulatedP2Comparison)->handle($owner, $run, $model),
                     'P3' => (new SimulatedP3Selection)->handle($owner, $run, $model),
                     'P4' => (new SimulatedP4Writing)->handle($owner, $run, $model),
+                    'P5' => (new SimulatedP5Utilization)->handle($owner, $run, $model),
+                    'P6' => (new SimulatedP6Claims)->handle($owner, $run, $model),
                     default => throw new ScientificFailure('unknown_stage'),
                 };
                 $claim->complete($result);
@@ -250,8 +268,9 @@ final class ScientificProcessing
         if ($limit < 1 || $limit > 100) {
             throw new ScientificFailure('invalid_recovery_limit');
         }
-        $ids = RunScientificProcessing::query()->whereIn('status', ['waiting', 'active', 'interrupted'])
-            ->where(fn ($q) => $q->where('next_action_at', '<=', now()->format('Y-m-d H:i:s.uP'))->orWhere('lease_expires_at', '<=', now()->format('Y-m-d H:i:s.uP')))
+        $ids = RunScientificProcessing::query()->whereIn('status', ['waiting', 'active', 'interrupted', 'awaiting_p5_p6'])
+            ->where(fn ($q) => $q->whereRaw("snapshot::jsonb->>'implementation_version' = '2'")->orWhereNotNull('continuation_snapshot'))
+            ->where(fn ($q) => $q->where('status', 'awaiting_p5_p6')->orWhere('next_action_at', '<=', now()->format('Y-m-d H:i:s.uP'))->orWhere('lease_expires_at', '<=', now()->format('Y-m-d H:i:s.uP')))
             ->orderBy('run_id')->limit($limit)->pluck('run_id');
         $count = 0;
         foreach ($ids as $runId) {
@@ -259,7 +278,7 @@ final class ScientificProcessing
             try {
                 $count += (int) app(FileSearchProviderLock::class)->exclusive((string) $row->snapshot['provider_project_key'], function () use ($runId) {
                     return $this->locked($runId, function ($run, $preparation, $processing) {
-                        if ($processing === null || $processing->revoked_at !== null || ! in_array($processing->status, ['waiting', 'active', 'interrupted'], true)
+                        if ($processing === null || $processing->revoked_at !== null || ! in_array($processing->status, ['waiting', 'active', 'interrupted', 'awaiting_p5_p6'], true)
                             || $processing->lease_expires_at?->gt(now())
                             || ($processing->lease_token === null && $processing->next_action_at?->gt(now()))) {
                             return false;
@@ -268,12 +287,24 @@ final class ScientificProcessing
                             return false;
                         }
                         Gate::forUser($run->project->user)->authorize('transition', $run);
-                        $stage = RunStage::query()->where('run_id', $run->id)->where('state', '!=', 'completed')->orderBy('position')->lockForUpdate()->first();
+                        try {
+                            ScientificProfile::assertCompatible(ScientificProfile::forProcessing($processing));
+                        } catch (ScientificFailure) {
+                            return false;
+                        }
+                        if ($processing->status === 'awaiting_p5_p6') {
+                            $this->continueTailLocked($run, $preparation, $processing, dispatch: false);
+                        }
+                        $stage = $this->nextStage($run->id);
                         if ($stage?->state === 'sending') {
                             $stage->forceFill(['state' => 'uncertain', 'error_code' => 'transport_outcome_unknown'])->save();
-                            $this->interruptLocked($run, $processing, 'transport_outcome_unknown');
+                            if ($stage->stage === 'P5') {
+                                $this->afterUnitLocked($run, $processing, $stage);
+                            } else {
+                                $this->interruptLocked($run, $processing, 'transport_outcome_unknown');
+                            }
 
-                            return false;
+                            return $stage->stage === 'P5';
                         }
                         if ($stage === null || in_array($stage->state, ['uncertain', 'failed', 'blocked'], true)) {
                             return false;
@@ -315,16 +346,111 @@ final class ScientificProcessing
             }
             if ($stage->state === 'sending') {
                 $stage->forceFill(['state' => 'uncertain', 'error_code' => 'transport_outcome_unknown'])->save();
-                $this->interruptLocked($run, $processing, 'transport_outcome_unknown');
+                if ($stage->stage === 'P5') {
+                    $this->afterUnitLocked($run, $processing, $stage);
+                } else {
+                    $this->interruptLocked($run, $processing, 'transport_outcome_unknown');
+                }
             } elseif ($stage->state === 'response_recorded' && in_array($code, ['lease_lost', 'scientific_processing_error'], true)) {
                 $this->interruptLocked($run, $processing, $code);
             } elseif (in_array($code, ['lease_lost', 'scientific_processing_error'], true)) {
                 $this->interruptLocked($run, $processing, $code);
             } else {
-                $stage->forceFill(['state' => 'failed', 'error_code' => $code])->save();
-                $this->failLocked($run, $processing, $code);
+                if ($stage->state !== 'failed') {
+                    $stage->forceFill(['state' => 'failed', 'error_code' => $code])->save();
+                }
+                if ($stage->stage === 'P5') {
+                    $this->afterUnitLocked($run, $processing, $stage);
+                } else {
+                    $this->failLocked($run, $processing, $code);
+                }
             }
         });
+    }
+
+    private function nextStage(int $runId): ?RunStage
+    {
+        return RunStage::query()->where('run_id', $runId)->where('state', '!=', 'completed')
+            ->where(fn ($q) => $q->where('stage', '!=', 'P5')->orWhereNotIn('state', ['failed', 'uncertain']))
+            ->orderBy('position')->lockForUpdate()->first();
+    }
+
+    private function freezeContinuationLocked(AnalysisRun $run, RunFileSearch $preparation, RunScientificProcessing $processing): void
+    {
+        if ($processing->status !== 'awaiting_p5_p6' || $processing->lease_token !== null || $processing->revoked_at !== null
+            || $run->status !== AnalysisRunStatus::Interrupted || $run->error_code !== 'integration_pending'
+            || ! hash_equals($processing->fingerprint, ScientificProfile::fingerprint($processing->snapshot))
+            || $processing->snapshot['input_fingerprint'] !== $run->input_fingerprint
+            || isset($processing->snapshot['prompts']['P5']) || isset($processing->snapshot['prompts']['P6'])
+            || RunStage::query()->where('run_id', $run->id)->whereIn('stage', ['P5', 'P6'])->exists()
+            || RunStage::query()->where('run_id', $run->id)->where('state', 'completed')->count() !== 2 * $processing->snapshot['documents'] + 3) {
+            throw new ScientificFailure('incompatible_tail_snapshot');
+        }
+        if ($processing->deadline_at === null || $processing->deadline_at->lte(now())) {
+            throw new ScientificFailure('scientific_deadline');
+        }
+        $this->assertReady($preparation);
+        $p4 = app(ScientificResults::class)->get($run->project->user, $run, 'P4');
+        if (! $p4['technical_valid']) {
+            throw new ScientificFailure('invalid_writing');
+        }
+        // First-ever tail configuration, explicitly requested by the owner. No original value is replaced.
+        $prompts = ScientificProfile::snapshot($processing->snapshot['model'], $processing->snapshot['documents'])['prompts'];
+        $tail = ['version' => 1, 'implementation_version' => 2, 'admission_fingerprint' => $processing->fingerprint,
+            'model' => $processing->snapshot['model'], 'prompts' => ['P5' => $prompts['P5'], 'P6' => $prompts['P6']]];
+        $tail['fingerprint'] = ScientificProfile::fingerprint($tail);
+        $bytes = strlen(json_encode($tail, JSON_THROW_ON_ERROR));
+        if ($processing->persisted_bytes + $bytes > $processing->snapshot['limits']['persisted_bytes']) {
+            throw new ScientificFailure('scientific_byte_budget');
+        }
+        $processing->forceFill(['continuation_snapshot' => $tail, 'persisted_bytes' => $processing->persisted_bytes + $bytes])->save();
+    }
+
+    private function continueTailLocked(AnalysisRun $run, RunFileSearch $preparation, RunScientificProcessing $processing, bool $dispatch = true): void
+    {
+        ScientificProfile::assertCompatible(ScientificProfile::forProcessing($processing));
+        if ($processing->lease_token !== null || $processing->revoked_at !== null
+            || $run->status !== AnalysisRunStatus::Interrupted || $run->error_code !== 'integration_pending') {
+            throw new ScientificFailure('tail_continuation_unavailable');
+        }
+        $this->assertReady($preparation);
+        $p4 = app(ScientificResults::class)->get($run->project->user, $run, 'P4');
+        if (! $p4['technical_valid']) {
+            throw new ScientificFailure('invalid_writing');
+        }
+        foreach (['P5', 'P6'] as $index => $phase) {
+            if (! RunStage::query()->where('run_id', $run->id)->where('stage', $phase)->exists()) {
+                (new RunStage)->forceFill(['run_id' => $run->id, 'stage' => $phase,
+                    'position' => 2 * $processing->snapshot['documents'] + 4 + $index])->save();
+            }
+        }
+        $processing->forceFill(['status' => 'active', 'generation' => $processing->generation + ($dispatch ? 1 : 0),
+            'next_action_at' => now()->addSeconds(300)])->save();
+        if ($dispatch) {
+            $this->dispatch($processing);
+        }
+    }
+
+    /** Publish the next dispatch or terminal state in the same transaction as the unit result. */
+    public function afterUnitLocked(AnalysisRun $run, RunScientificProcessing $processing, RunStage $stage): void
+    {
+        if ($stage->stage === 'P6') {
+            if (RunStage::query()->where('run_id', $run->id)->where('state', '!=', 'completed')->exists()) {
+                $this->failLocked($run, $processing, 'mandatory_results_incomplete');
+
+                return;
+            }
+            $run->transitionTo(AnalysisRunStatus::Completed);
+            $run->save(); // Model verifies the fenced context and all retained mandatory results.
+            $processing->forceFill(['status' => 'completed', 'error_code' => null, 'lease_token' => null,
+                'lease_expires_at' => null, 'generation' => $processing->generation + 1, 'next_action_at' => null])->save();
+
+            return;
+        }
+        $processing->forceFill(['lease_token' => null, 'lease_expires_at' => null, 'generation' => $processing->generation + 1,
+            'next_action_at' => now()->addSeconds(300), 'status' => 'active',
+            'error_code' => $stage->stage === 'P5' ? $stage->error_code : null])->save();
+        $this->dispatch($processing);
     }
 
     public function interruptLocked(AnalysisRun $run, RunScientificProcessing $processing, string $code): void

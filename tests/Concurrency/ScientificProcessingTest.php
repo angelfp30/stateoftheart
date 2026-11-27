@@ -49,7 +49,7 @@ function scientificAdvance(int $runId): void
     (new AdvanceScientificProcessing($runId, $processing->generation))->handle(app(ScientificProcessing::class));
 }
 
-test('integrated preparation to P4 is durable and never completes AnalysisRun', function () {
+test('integrated preparation to P4 is durable and cannot complete AnalysisRun before traceability', function () {
     [$run] = ScientificFixtures::ready();
     $owner = $run->project->user;
     app(RequestScientificProcessing::class)->handle($owner, $run, 'gemini-4-hydrogen');
@@ -57,17 +57,16 @@ test('integrated preparation to P4 is durable and never completes AnalysisRun', 
         scientificAdvance($run->id);
     }
     $processing = RunScientificProcessing::query()->findOrFail($run->id);
-    expect($processing->error_code)->toBeNull()->and($processing->status)->toBe('awaiting_p5_p6');
+    expect($processing->error_code)->toBeNull()->and($processing->status)->toBe('active');
     $p4 = app(ScientificResults::class)->get($owner, $run, 'P4');
     expect($p4['technical_valid'])->toBeTrue()
-        ->and($run->fresh()->status)->toBe(AnalysisRunStatus::Interrupted)
-        ->and($run->fresh()->error_code)->toBe('integration_pending')
+        ->and($run->fresh()->status)->toBe(AnalysisRunStatus::Running)
+        ->and($run->fresh()->error_code)->toBeNull()
         ->and($run->fresh()->configuration_snapshot['processing_enabled'])->toBeFalse()
         ->and(RunStage::query()->where('run_id', $run->id)->where('state', 'completed')->count())->toBe(13);
     Http::assertSentCount(13);
     expect(app(ScientificResults::class)->get($owner, $run, 'P4'))->toBe($p4);
-    scientificAdvance($run->id);
-    Http::assertSentCount(13);
+    expect(fn () => $run->fresh()->forceFill(['status' => AnalysisRunStatus::Completed])->save())->toThrow(LogicException::class);
 });
 
 function scientificRequest(AnalysisRun $run): RunScientificProcessing
@@ -93,7 +92,7 @@ test('seven technical documents consume bounded budgets without becoming a funct
         scientificAdvance($run->id);
     }
     $processing = RunScientificProcessing::query()->findOrFail($run->id);
-    expect($processing->status)->toBe('awaiting_p5_p6')->and($processing->requests_reserved)->toBe(17)
+    expect($processing->status)->toBe('active')->and($processing->requests_reserved)->toBe(17)
         ->and($processing->snapshot['limits']['requests'])->toBe(19)
         ->and($processing->input_bytes)->toBeLessThan(16777216)
         ->and($processing->persisted_bytes)->toBeLessThan(67108864);
@@ -114,11 +113,11 @@ function scientificMeasure(AnalysisRun $run, string $label): void
         'units' => $stages->map(fn ($stage) => ['stage' => $stage->stage, 'request_bytes' => strlen($stage->request_body ?? ''),
             'response_bytes' => $stage->response_body === null ? 0 : strlen(base64_decode($stage->response_body)),
             'result_bytes' => strlen($stage->result_body ?? '')])->all()];
-    $directory = storage_path('app/private/scientific-integration');
+    $directory = storage_path('app/private/scientific-integration-2');
     if (! is_dir($directory)) {
         mkdir($directory, 0700, true);
     }
-    file_put_contents($directory.'/'.$label.'-capacity.json', json_encode($measurement, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
+    file_put_contents($directory.'/'.$label.'-prefix-capacity.json', json_encode($measurement, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
 }
 
 test('admission is immutable idempotent and duplicate generations never repeat HTTP', function () {
@@ -172,7 +171,7 @@ test('lost dispatch recovery preserves completed extraction and frozen prompts',
         expect($decisions[$opposition['id']]['selected'])->toBeFalse()
             ->and($p4['writing_blocks'][0]['context_refs'])->toContain($opposition['id'])
             ->and($p4['writing_blocks'][0]['related_finding_refs'])->not->toContain($opposition['id']);
-        file_put_contents(storage_path('app/private/scientific-integration/approved-p4-package.json'),
+        file_put_contents(storage_path('app/private/scientific-integration-2/approved-p4-package.json'),
             json_encode($p4, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
     }
     scientificMeasure($run, getenv('EVIDENCE_CORPUS_PATH') ? 'approved-five' : 'portable-five');

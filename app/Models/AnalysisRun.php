@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\AnalysisRunStatus;
+use App\Services\Analysis\ScientificContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Guarded;
 use Illuminate\Database\Eloquent\Builder;
@@ -52,7 +53,7 @@ class AnalysisRun extends Model
             }
             if ($run->isDirty('status') && $run->status === AnalysisRunStatus::Completed
                 && RunScientificProcessing::query()->whereKey($run->id)->exists()) {
-                throw new LogicException('Integrated completion requires P5/P6, not implemented in increment 1.');
+                (ScientificContext::current() ?? throw new LogicException('Integrated completion requires its fenced coordinator.'))->assertCompletion($run);
             }
             $original = AnalysisRunStatus::from($run->getRawOriginal('status'));
             if ($run->isDirty('status') && ! $original->canTransitionTo($run->status)) {

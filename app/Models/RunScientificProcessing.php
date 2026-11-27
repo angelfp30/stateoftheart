@@ -11,6 +11,7 @@ use LogicException;
  * @property int $run_id
  * @property int $requested_by_user_id
  * @property array<string,mixed> $snapshot
+ * @property array<string,mixed>|null $continuation_snapshot
  * @property string $fingerprint
  * @property string $status
  * @property int $generation
@@ -40,7 +41,7 @@ final class RunScientificProcessing extends Model
 
     protected function casts(): array
     {
-        return ['snapshot' => 'array', 'next_action_at' => 'immutable_datetime', 'lease_expires_at' => 'immutable_datetime',
+        return ['snapshot' => 'array', 'continuation_snapshot' => 'array', 'next_action_at' => 'immutable_datetime', 'lease_expires_at' => 'immutable_datetime',
             'deadline_at' => 'immutable_datetime', 'revoked_at' => 'immutable_datetime'];
     }
 
@@ -56,6 +57,7 @@ final class RunScientificProcessing extends Model
                 }
             }
             if ($row->isDirty(['run_id', 'requested_by_user_id', 'snapshot', 'fingerprint', 'created_at'])
+                || ($row->isDirty('continuation_snapshot') && $row->getRawOriginal('continuation_snapshot') !== null)
                 || ($row->isDirty('deadline_at') && $row->getRawOriginal('deadline_at') !== null)
                 || ($row->isDirty('revoked_at') && $row->getRawOriginal('revoked_at') !== null)) {
                 throw new LogicException('Scientific admission is immutable.');
