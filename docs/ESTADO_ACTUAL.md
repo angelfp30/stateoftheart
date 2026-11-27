@@ -1,66 +1,61 @@
 # Estado operativo de Stateoftheart
 
-Actualizado: 26 de noviembre de 2026.
-[Fotograf?a anterior P5](ESTADO_HASTA_P5_2026_11_26.md).
+Actualizado: 26 de noviembre de 2026. [Fotografía anterior](ESTADO_ANTES_P6_2026_11_26.md).
 
-## Estado vigente
+## Punto de partida
 
-- P5 publicado y CI funcional aprobado seg?n el responsable. Esto supera la
-  publicaci?n aplazada documentada en la fotograf?a anterior.
-- HEAD de partida: `7ecc74164b8a3a071006f59955997ac2cb4bd8b5`, ?rbol limpio.
-- Incremento autorizado: artefacto frontend desde el CI existente y documentaci?n
-  de descarga/transferencia manual. Sin despliegue autom?tico ni acceso a AWS.
-- Entrega local para revisi?n; sin staging, commit ni push.
+- P5 publicado y CI funcional aprobado según confirmación manual del responsable. No se repiten consultas remotas.
+- HEAD inicial P6: `8d8f31f78c5dc7665e472319347c494ea76fd878`, árbol limpio; incluye el incremento independiente de empaquetado frontend posterior a P5. Se conserva sin modificaciones.
+- AWS funciona con despliegue manual según el responsable; la automatización queda aplazada por practicidad. Esta actualización supera el estado de preproducción de la fotografía anterior, sin nueva verificación remota.
+- Autorizado P6 simulado: trazabilidad de afirmaciones desde P1–P5 y los mismos bloques estables P4. Sin orquestación integral, DOCX, interfaces ni fichas de expertos. P6 simulado aprobado; staging y commit local de los nueve archivos autorizados. Sin push ni otro incremento.
 
-## Preproducci?n informada
+## Incremento P6
 
-- EC2 t3.small, Ubuntu 24.04.5, us-east-2; Nginx, PHP 8.3.6, Composer 2.7.1,
-  PostgreSQL 18.7 y swap de 1 GiB. Sin verificaci?n remota en este incremento.
-- Usuario deploy, Deploy Key de lectura y release
-  `5fb71cf33ae918ac164e229db0414ee14267feb2`.
-- Composer productivo/parche PDF y once migraciones verificados por el
-  responsable; shared/.env, APP_KEY y shared/storage persistentes.
-- Enlace storage comprobado; documents es directorio real.
-- Nginx a?n no sirve Laravel; Gemini real y workers File Search deshabilitados.
+- Servicios nuevos en `app/Services/Claims/`: prompt `p6-scientific-claims-traceability-v1`, proyección/validador y sesión simulada con el patrón existente.
+- Obtiene y retiene P5 íntegro, incluyendo P1–P4. No acepta paquetes externos como autoridad. Revalida propietario, sesión, originales e inventario antes/después de P6 y en consultas retenidas; P1–P5 no se reescriben.
+- Usa exactamente los mismos bloques P4 y conserva sus hashes. Si P5 respondió inválidamente pero P4 es técnicamente válido, P6 puede anotar P4: P5 no es un filtro científico de afirmaciones.
+- Registra `claim_text`, `source_text`, `block_ref`, candidatos documentales, hallazgos y propuesta de respaldo, incluso sin citas/evidencia. Prompt exige atomicidad e inclusión de afirmaciones nuevas; su cumplimiento semántico sigue pendiente.
+- Deriva documentos, fragmentos, originales y páginas desde P1; el modelo no puede inventar esos campos. Página del proveedor ausente o no concordante queda `null`, conservando la observación y las páginas localizadas por P1 por separado.
+- Referencias candidatas inexistentes/ajenas conservan la afirmación con defecto referencial y sin enlace fabricado. Un bloque inexistente, cita de origen ilocalizable o esquema inválido impide publicar registros anclados; propuesta/respuesta se conserva privadamente.
+- IDs/hash y paquetes completos reutilizables para futuros reportes. Sin persistencia productiva, métricas nuevas, puntuaciones externas o cálculo de TH.
+- Contrato y muestra: [P6](F2_5.md#continuidad-científica-p6--26-de-noviembre-de-2026).
 
-## Artefacto frontend
+## Determinismo y revisión pendiente
 
-- tests/ci conserva preparaci?n y comprobaciones; reutiliza el ?nico build.
-  Empaqueta/sube solo tras ?xito, en push a main. No publica assets de PR.
-- SHA del checkout cotejado con GITHUB_SHA; nombre con SHA, ejecuci?n e intento.
-- public/build completo, incluidos manifiestos y fuentes; metadatos con SHA,
-  ejecuci?n/intento, versiones Node/npm y hashes de ambos lockfiles.
-- SHA256 por archivo y por paquete; retenci?n de tres d?as. Sin .env, secretos,
-  PDF, evidencias privadas, vendor, node_modules o dependencias de desarrollo.
-- Workflow operativo Linux intacto; sin credenciales AWS, OIDC, SSM o deploy.
-- [Dise?o, comparaci?n de releases y procedimiento manual](DESPLIEGUE_FRONTEND_AWS.md).
+- Determinista: estructura, IDs, tipo de bloque, cita de origen localizable con normalización solo de espacio, duplicados y procedencia original de los enlaces.
+- Coteja etiquetas explícitas frente a documentos candidatos y señala discrepancias. Detecta tokens numéricos no presentes en fragmentos candidatos, conservando signos; esto no verifica atribución, dirección expresada en palabras, unidades o cálculos.
+- Las expresiones de alcance detectadas por un disparador léxico generan revisión, no un juicio automático de generalización injustificada; la ausencia de aviso tampoco acredita corrección.
+- Cobertura por párrafo: registros vinculados y segmentos de texto no cubiertos. Incluso `text_spans_covered` conserva `semantic_coverage=not_verified` y revisión obligatoria; no acredita atomicidad ni exhaustividad científica. Encabezados no obligan a fabricar afirmaciones.
+- `sufficient`, `partial`, `ambiguous`, `absent`, `contradictory` son propuestas semánticas del modelo. `assessment_note` explica límites; no son calificaciones externas ni decisiones automáticas de verdad/alucinación.
+- `scientifically_approved=false`, `semantic_review=required`, `scientific_verification=not_performed`. Pendientes: atomicidad y cobertura científica, fidelidad al texto, respaldo, atribución, cifras/unidades/alcance, contradicciones y limitaciones. Ausencia de candidato no equivale a alucinación confirmada.
+- Conformidad operativa y proveedor real pendientes; Linux conserva `failure-db-lock`, `query-db-lock`, `http-timeout-descendants` y requisitos Ubuntu históricos. No se investigan en este incremento.
 
-## Diferencia de release y pendientes
+## Garantías
 
-- Entre 5fb71cf y HEAD solo se a?ade P5 simulado: servicios, pruebas y docs.
-  Sin nuevas dependencias, migraciones, variables, jobs o requisitos operativos.
-- El artefacto futuro exige backend del mismo SHA; no se combina con la release
-  anterior. Primer upload/download y copia a EC2 pendientes de publicaci?n y
-  revisi?n. No se configura Nginx, HTTPS ni SMTP en esta entrega.
-- P1?P5 contin?an exclusivamente en testing con HTTP fake. P6, DOCX e interfaces
-  cient?ficas no implementados. Garant?as cient?ficas anteriores conservadas.
-- processing_enabled=false, AnalysisRun queued, started_at=null; sin permisos
-  reales ni cambios de barreras.
-- Linux conserva failure-db-lock, query-db-lock, http-timeout-descendants y
-  requisitos Ubuntu. No se investigan ni ejecutan en este incremento.
-- Conformidad Linux y autorizaci?n independiente siguen siendo requisitos
-  previos al transporte real.
+- Solo testing, PostgreSQL `stateoftheart_testing`, HTTP fake y bloqueo de peticiones inesperadas sin exenciones de URL. Gemini/File Search reales deshabilitados; no se leen credenciales.
+- Un POST P6, sin herramientas, claves, reintentos, redirecciones, store o background. Límites técnicos heredados de simulación: 5/15 s, 16384 tokens de salida y 2 MiB de respuesta. Conserva fallos y resultado de transporte incierto.
+- Corpus sintético aprobado intacto. Simulador basado solo en la petición; expectativas independientes contrastadas después de las llamadas. Las pruebas simuladas no acreditan calidad del modelo real ni funcionamiento Linux.
+- `processing_enabled=false`, AnalysisRun `queued`, `started_at=null`, permisos y barreras sin cambios. Congelación por sesión/artefacto privado, sin habilitar procesamiento productivo.
 
-## Comprobaciones
+## Comprobaciones y entrega
 
-- Empaquetado de assets locales: 54 entradas, hashes y rechazos aprobados;
-  actionlint 1.7.12 y sintaxis Bash aprobados. Workflows preservados, Markdown,
-  enlaces y diff comprobados; detalle y l?mites en el documento del incremento.
-- No se repiten suites cient?ficas ni pruebas que reconstruyen PostgreSQL.
-  CI funcional publicado aprobado se recibe del responsable.
-- Ninguna credencial real le?da; sin llamadas Gemini ni acceso remoto a EC2.
+- P6 con corpus aprobado: **41/41 pruebas y 658 aserciones**. Suite unitaria final ampliada: **35/35 y 124 aserciones**. Regresión P5 portable: **40/40 y 340 aserciones**. Las ejecuciones se solapan y no se suman.
+- PHPStan completo: cero errores. Pint de los seis PHP nuevos aprobado. Markdown, enlaces/anclas locales, conservación histórica y diff comprobados. Se reutilizan validaciones anteriores fuera del impacto; código P1–P5, corpus, dependencias, infraestructura y CI/CD intactos.
+- Evidencias privadas ignoradas en `storage/app/private/p6-claims/`, incluido paquete del corpus y logs; no se importan a desarrollo ni se versionan.
+- P6 simulado aprobado; cierre mediante staging y commit local autorizados de nueve archivos. Se reutilizan las validaciones aprobadas sin repetirlas. Permanecen documentados los pendientes de validación semántica, científica real y conformidad operativa. Sin push ni otro incremento.
 
-## Hist?rico
+## Impacto en despliegue
 
-- [P5 anterior](ESTADO_HASTA_P5_2026_11_26.md).
-- [P1?P5](F2_5.md), [F2.4](F2_4.md), [invariantes y Linux](F2_3.md).
+- Dependencias: ninguna nueva.
+- Migraciones: ninguna.
+- Variables de entorno: sin cambios; `EVIDENCE_CORPUS_PATH` existente se usa temporalmente solo en pruebas.
+- Workers o colas: sin cambios; sin nuevos jobs.
+- Almacenamiento: sin cambios de configuración o requisitos; artefactos privados ignorados en el almacenamiento existente.
+- Permisos: sin cambios.
+- Otros requisitos operativos: ninguno nuevo. AWS, infraestructura, CI/CD y transporte real sin modificaciones.
+
+## Histórico
+
+- [P1–P6](F2_5.md), [P5](ESTADO_HASTA_P5_2026_11_26.md).
+- [Artefacto frontend y despliegue manual](DESPLIEGUE_FRONTEND_AWS.md).
+- [Recuperación F2.4](F2_4.md), [invariantes y Linux](F2_3.md).
