@@ -1,52 +1,47 @@
 # Estado operativo de Stateoftheart
 
-Actualizado: 27 de noviembre de 2026. [Fotografía anterior](ESTADO_ANTES_INTEGRACION_2_2026_11_26.md).
+Actualizado: 27 de noviembre de 2026. [Fotografía anterior](ESTADO_ANTES_PRODUCTOS_2026_11_27.md).
 
 ## Punto de partida
 
-- Incremento 1 publicado en `c6e11b1c988acecf50ccfb66d0e2a24b845750ec`; CI funcional aprobado según confirmación manual del responsable. Sin consultas remotas.
-- Árbol inicial limpio. Incremento 2 aprobado funcionalmente; autorizados staging y commit local de sus archivos y corrección puntual de `down()` tras validación satisfactoria. Sin push ni inicio de otro incremento.
-- AWS funciona con despliegue manual; automatización aplazada. Sin cambios de infraestructura o CI/CD. Los tres bloqueos operativos Linux siguen pendientes; no investigados.
-- Metodología: cinco áreas, 25 corpus de siete artículos, 175 artículos. Siete no limita funcionalmente la plataforma; mínimo cinco, máximo 50 y cantidades variables. Corpus aprobado de cinco PDF intacto.
+- Integración científica completa publicada en `838f49943b818b00a1f6c98d2cb0ecf48cd30f90`; CI funcional aprobado según confirmación manual del responsable, sin consulta remota.
+- Incremento DOCX/reportes y refinamiento aprobados manualmente. Autorizados staging y commit local con las dos correcciones documentales; sin push ni siguiente incremento.
+- AWS mantiene despliegue manual; automatización y tres bloqueos operativos Linux siguen pendientes. Sin cambios de infraestructura ni CI/CD.
+- Metodología: cinco áreas, 25 corpus de siete artículos, 175 artículos. Siete no limita funcionalmente la plataforma; mínimo cinco y máximo 50. Corpus aprobado de cinco PDF intacto.
 
-## Incremento 2 de integración
+## Productos científicos del MVP
 
-- Misma identidad AnalysisRun, dos tablas, admisión, job database, lector privado y recuperador. Se añaden unidades P5/P6, sin nuevas tablas, dependencias o workers.
-- Secuencia F2.4/P1 por documento → P2 → P3 → P4 → P5 → P6. Las nuevas admisiones archivan también prompts/esquemas/versiones P5/P6 en snapshot científico de implementación v2.
-- P5/P6 consumen exactamente los mismos bloques P4 y sus hashes. No hay reconstrucción HTTP ni modificaciones retrospectivas de P1–P4. Los resultados se hidratan desde antecedentes privados confirmados.
-- Fallo o incertidumbre P5 permite continuar P6 sobre P4 íntegro, manteniendo diagnóstico y reservas; no permite éxito global. Envíos inciertos no se reintentan automáticamente. Respuestas duraderas se recuperan sin nuevo HTTP.
-- Cierre de AnalysisRun bajo locks y contexto P6 con lease/generación vigentes, todas las unidades obligatorias confirmadas y P4/P5/P6 técnicamente válidos. Transiciones genéricas no pueden cerrar el flujo integrado.
-- P5 fallido/incierto más P6 válido termina como `failed/mandatory_results_incomplete`; P6 inválido falla y P6 incierto conserva interrupción. Permanecen resultados parciales, propuestas, diagnósticos y hashes.
-- Lector autorizado interno disponible para futuros DOCX/reportes/interfaz, incluidos diagnósticos finales. La limpieza conserva resultados y lectura histórica privada; no abre rutas ni exportaciones.
-- Continuidad `awaiting_p5_p6` compatible por admisión/job/recuperador sin reiniciar plazo, reservas o versiones. Las admisiones v1 requieren primera solicitud explícita del propietario para archivar solo los prompts antes ausentes en un único campo adicional `continuation_snapshot`, inmutable y ligado al fingerprint original. No se cambian snapshot original, modelo, límites, plazo ni reservas; sin ese archivo no hay avance automático. Continuidad histórica verificada sin reconstruir P1–P4.
-- Preservadas exclusión física durante HTTP, transacciones breves sin locks de filas durante HTTP, aislamiento, cancelación, revocación y barreras de limpieza. Lease vencido no acredita terminación.
-- `completed` es conformidad técnica; revisión semántica/científica y cobertura definitiva siguen pendientes. El simulador no recibe el oráculo del corpus.
-- Contratos, compatibilidad, evidencia y despliegue: [incremento 2](INTEGRACION_CIENTIFICA_2.md).
+- `ScientificResults` permanece como autoridad de los resultados persistidos P1–P6. No se repite análisis ni se envía HTTP para generar, leer o regenerar productos.
+- DOCX desde P4 válido: Times New Roman 12, A4, márgenes 2,54 cm, interlineado 1,5 y espacio de cuerpo de 6 pt. Título/tema/cuerpo/referencias diferenciados, advertencias separadas y estados en español. Texto y citas P4 íntegros. SHA-256 y datos técnicos solo en reportes.
+- JSON técnico y su contrato intactos. HTML científico autónomo en español con CSS propio, tablas y detalles: extracción C01–C09/evidencia, hallazgos, brechas, selección, usos P5, afirmaciones/fragmento/documento/página y cobertura P6. Datos técnicos inicialmente cerrados; referencias sin duplicar extracción. Escape de todo texto no confiable y sin scripts/recursos externos.
+- APA 7 propuesto, pendiente de metadatos acreditados; marcadores internos intactos y alternativa documental/sintética por nombre archivado. C01 cubre país/contexto, pero en cinco y siete el país no está declarado. Revista y cuartil no están verificados ni forman parte de C01–C09. Diseño mínimo separado/versionado documentado, sin implementar persistencia, prompts ni consultas externas.
+- Distribución experimental vigente: 25 estados del arte, cuatro expertos; uno aleatorio común para los cuatro y 24 repartidos entre seis parejas, cuatro por pareja. Son 52 evaluaciones individuales y 13 estados del arte por experto, sin evaluaciones adicionales por discrepancias. Evaluación externa; sin implementación en la plataforma.
+- Solo indicadores persistidos; sin nuevas fórmulas, porcentajes, puntuaciones, PIB/TH o evaluación de expertos.
+- `technically_complete` exige ejecución completa y resultados obligatorios válidos; no equivale a aprobación científica. Productos parciales identificados explícitamente; sin P4 válido no hay DOCX.
+- Disco local privado `scientific_products`, sin URLs ni rutas públicas. Bundles aislados por ejecución/hash fuente/generación; manifiesto autenticado, SHA-256 y lock local. Reautoriza al leer y verifica fuente/archivos. Regeneración explícita conserva generaciones anteriores.
+- No hay migración ni cambio de esquema: se reutilizan resultados PostgreSQL y se conservan metadatos derivados en manifiestos privados. Limpieza del store independiente de productos/historia.
+- Sin interfaz, fichas, nuevos jobs, workers, colas o cambios retrospectivos P1–P6. Detalle: [DOCX y reportes MVP](DOCX_REPORTES_MVP.md).
 
-## Validación y presupuestos
+## Validación y pendientes
 
-- Presupuestos provisionales intactos: 2 MiB por petición/respuesta, 16 MiB de entradas, 64 MiB de persistencia lógica, 3600 s desde inicio, lease 75 s y job 60 s. Preparación documental con límites independientes; sin truncamiento silencioso.
-- Flujo integral medido: corpus aprobado de cinco, 15 llamadas, 705127 bytes de peticiones y 2029360 bytes lógicos persistidos; siete técnicos, 19 llamadas, 467252 y 1326242 bytes. Tokens máximos reservados: 124928/145408; tokens/costo observados desconocidos. No equivalen a disco total.
-- Capacidad para 50 no acreditada, limitación aceptada; no se investiga ni se amplían presupuestos en este incremento.
-- Testing exclusivo en PostgreSQL `stateoftheart_testing`, HTTP fake y bloqueo de peticiones inesperadas. Suites de BD secuenciales. Evidencia privada ignorada en `storage/app/private/scientific-integration-2/`.
-- 37 casos integrados verificados incrementalmente; principal 27/30, focalizada 7/8 y primera repetición 1/1, con fallos de expectativas/fixtures corregidos. Tras resolver continuidad v1: 7/7 (108 aserciones), con los dos recorridos completos repetidos y cinco casos históricos/guardas. No se suman repeticiones; detalle y logs conservados en el documento.
-- Regresión del prefijo/coordinación: 31/31 (153). Perfil/transporte/versiones: 22/22 (52), PHPStan completo sin errores. Contratos individuales P5/P6 y matriz de estados: 55/55 (589). Pint, PHPStan final, Markdown, UTF-8, enlaces, histórico y diff aprobados. Sin repetir suites generales o validadores científicos intactos.
-- Corrección puntual de rollback: 2/2 pruebas, 20 aserciones, solo testing; Migrator real conserva registro/esquema/historia y `migrate` posterior no reaplica. Teardown de `DatabaseMigrations` adaptado a limpieza de BD desechable con guardas, sin ocultar errores de rollback. Pint y PHPStan focalizados aprobados; no se repiten validaciones funcionales.
-- `processing_enabled=false`, contexto integrado exclusivamente testing y transportes Gemini/File Search reales cerrados. No se leen credenciales reales.
-- Conformidad del proveedor, validez semántica/científica y tres bloqueos Linux pendientes; la simulación no los acredita.
+- Refinamiento: **9/9 casos y 334 aserciones** de presentación/regeneración con cinco aprobados y siete técnicos; HTML unitario **2/2 y 41 aserciones**. Encabezado P4 precisado y repetido: 1/1 (43), sin sumar repeticiones. PostgreSQL testing, HTTP fake; sin suites de BD simultáneas. P1–P6 y JSON fieles, sin HTTP adicional. Evidencia base 11/11 conservada para invariantes intactas de propiedad, aislamiento y limpieza.
+- Primer intento rechazado en bootstrap por PostgreSQL detenido, antes de operaciones destructivas. Se arrancó el clúster Laragon existente sin cambiar configuración; terminó su recuperación automática previa.
+- PHPWord `1.4.0` y `phpoffice/math 0.3.0`, sin actualizar versiones previas. Plataforma local PHP `8.3.36` y extensiones aprobadas; Pint y PHPStan final sin errores.
+- Muestras de cinco/siete regeneradas en `storage/app/private/scientific-products/samples/`; anteriores y logs del refinamiento en `validation/refinement/`, privados e ignorados por Git. Rutas/comandos/resultados en el documento del incremento.
+- Autoload local regenerado sin scripts tras atascarse la optimización; la configuración Composer original permanece intacta. No se modificó el parche PDF existente.
+- Gemini/File Search reales siguen cerrados; `processing_enabled=false`, contexto científico integrado exclusivamente testing.
+- Revisión independiente comunicada por el responsable: cinco hashes PDF coincidentes, 15/15 fragmentos localizados en sus páginas, 45 registros de extracción consistentes, tres bloques P4 literales en DOCX y HTML legible/estructurado. Evidencia exclusivamente sintética; no acredita Gemini real. APA 7/metadatos acreditados se atenderán en un incremento separado antes de cerrar el MVP, aún no iniciado; proveedor real y operación Linux siguen pendientes.
 
 ## Impacto en despliegue
 
-- Dependencias/tablas/workers: ninguno nuevo.
-- Migración aditiva `2026_11_26_000002_allow_scientific_processing_tail.php`: amplía CHECK para P5/P6 y `completed`, y añade solo el campo nullable de primera continuación en la admisión existente. No cambia datos, snapshots originales o índices. Su `down()` rechaza explícitamente la reversión mediante excepción, conservando esquema, historia y registro de migraciones; un `migrate` posterior no la reaplica.
-- Migraciones ejecutadas únicamente por suites en testing. Desarrollo/AWS sin migraciones ejecutadas. Aplicar la nueva migración antes del código en un futuro despliegue manual autorizado.
-- Cola: mismo job database, payload de IDs/generación, timeout y recuperador. Sin cola, conexión, scheduler o servicio adicional.
-- Variables productivas: ninguna nueva. `EVIDENCE_CORPUS_PATH` temporal de pruebas.
-- Almacenamiento: resultados privados adicionales P5/P6 en PostgreSQL dentro del presupuesto lógico conservado; sin copias de PDF, discos, buckets o permisos públicos nuevos.
-- Sin DOCX, reportes externos, interfaces, fichas, infraestructura o CI/CD. Cierre mediante staging y commit local autorizados del incremento y corrección de rollback, con exclusión de material privado y comprobación del diff preparado. Sin push ni otro incremento.
+- Instalar lock actualizado con PHPWord; comprobar DOM, GD, JSON, XML, ZIP, XMLWriter y mbstring en CLI/PHP-FPM. No requiere Word, LibreOffice ni conversores.
+- Nuevo disco privado en configuración: regenerar caché en un despliegue futuro autorizado; almacenamiento local persistente y temporal escribible por PHP. Respaldar resultados, archivos y clave de aplicación según operación existente.
+- Sin migraciones, variables nuevas, servicios, infraestructura o CI/CD. No se ejecutó despliegue ni migración de desarrollo/AWS.
+- Refinamiento sin requisitos adicionales a la base: desplegar PHP y regenerar explícitamente productos para aplicar la presentación; no se reescriben bundles anteriores automáticamente. Fuentes declaradas, sin incrustar. HTML más extenso por fragmentos/tablas; almacenamiento privado adicional, sin cuotas ni limpieza automática nuevas.
+- Aprobación recibida; cierre mediante staging y commit local autorizados. Correcciones documentales validadas sin repetir pruebas funcionales aprobadas. Corpus, muestras, evidencias, logs y secretos excluidos. Sin push ni inicio del siguiente incremento.
 
 ## Histórico
 
-- [Integración 1 y su aprobación](INTEGRACION_CIENTIFICA_1.md), [estado anterior a integración 2](ESTADO_ANTES_INTEGRACION_2_2026_11_26.md).
+- [Integración 2 y evidencia](INTEGRACION_CIENTIFICA_2.md), [integración 1](INTEGRACION_CIENTIFICA_1.md).
 - [P1–P6 individuales](F2_5.md), [F2.4](F2_4.md), [F2.3](F2_3.md), [F2.2](F2_2.md).
 - [Despliegue manual frontend](DESPLIEGUE_FRONTEND_AWS.md).

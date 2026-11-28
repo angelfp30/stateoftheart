@@ -28,7 +28,7 @@
 
 ## Alcance, revisión y entrega
 
-- Las funcionalidades cient?ficas pueden avanzar en incrementos autorizados mediante simulaci?n mientras siga pendiente Linux, siempre que no exista una dependencia t?cnica imprescindible. Mant?n cerrado el transporte real y respeta las dependencias entre etapas.
+- Las funcionalidades científicas pueden avanzar en incrementos autorizados mediante simulación mientras siga pendiente Linux, siempre que no exista una dependencia técnica imprescindible. Mantén cerrado el transporte real y respeta las dependencias entre etapas.
 - Una tarea/incremento a la vez. Para tareas grandes, inspección focalizada y plan breve; sin refactorizaciones, auditorías ni cambios de infraestructura fuera del alcance.
 - Solicita aprobación antes de acciones destructivas, cambios amplios no autorizados o cambios de arquitectura; la autorización ya otorgada para la tarea no se pide de nuevo. Pregunta solo por información esencial no inferible; documenta supuestos prudentes y reversibles.
 - Valida según impacto, investiga íntegramente fallos relevantes y declara bloqueos. Reutiliza resultados vigentes; no fijes límites de pruebas/herramientas que oculten defectos. No delegues sin necesidad concreta y autorización aplicable.

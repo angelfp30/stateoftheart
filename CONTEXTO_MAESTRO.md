@@ -405,7 +405,7 @@ Actualización metodológica del responsable, 26 de noviembre de 2026. El plan a
 
 Muestra prevista: 175 artículos, 25 corpus, siete artículos por corpus y cinco áreas de investigación; elegibilidad bibliométrica Q1/Q2 por **Scopus CiteScore Percentile**, no SJR/SCImago.
 
-Cuatro expertos previstos; **aún no contactados/confirmados al cerrar este documento**. Plan inicial: seis temas comunes para los cuatro; otros 24 temas en parejas, cuatro temas por pareja. Esto da **72 evaluaciones individuales de estados del arte, 18 por experto**, sujeto a disponibilidad real y revisión de carga durante piloto.
+Cuatro expertos previstos; **aún no contactados/confirmados al cerrar este documento**. Distribución experimental vigente, confirmada por el responsable el 27 de noviembre de 2026: **25 estados del arte**; uno común para los cuatro expertos, seleccionado aleatoriamente, y los otros 24 distribuidos entre las seis parejas posibles, cuatro por pareja. Esto da **52 evaluaciones individuales y 13 estados del arte por experto**, sin contar evaluaciones adicionales por discrepancias.
 
 ### Instrumentos externos
 
