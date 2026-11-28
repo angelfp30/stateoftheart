@@ -176,7 +176,7 @@ function mountBibliography(metadata = null) {
         clear: () => nodes('button')[1].props.onClick({}),
     };
 }
-test('optional bibliography form submits ordered literal authors and null optional fields', async () => {
+await test('optional bibliography form submits ordered literal authors and null optional fields', async () => {
     const ui = mountBibliography();
     assert.equal(ui.nodes('details').length, 1);
     assert.match(ui.text(), /sin verificación automática/);
@@ -213,7 +213,7 @@ test('optional bibliography form submits ordered literal authors and null option
     assert.match(ui.text(), /Metadatos guardados/);
     assert.equal(ui.events.at(-1), false);
 });
-test('bibliography clear persists null and empties the fields after success', async () => {
+await test('bibliography clear persists null and empties the fields after success', async () => {
     const ui = mountBibliography({
         title: 'Original',
         authors: ['A', 'B'],
@@ -231,7 +231,7 @@ test('bibliography clear persists null and empties the fields after success', as
     assert.equal(ui.form().authors, '');
     assert.equal(ui.form().year, '');
 });
-test('bibliography form preserves input on validation and reports an uncertain network result', async () => {
+await test('bibliography form preserves input on validation and reports an uncertain network result', async () => {
     const ui = mountBibliography();
     ui.form().title = 'Conservar';
     ui.submit();
@@ -249,7 +249,7 @@ test('bibliography form preserves input on validation and reports an uncertain n
     assert.match(ui.text(), /No se pudo confirmar el guardado/);
     assert.equal(ui.form().title, 'Conservar');
 });
-test('bibliography form cannot submit while another document action is busy', async () => {
+await test('bibliography form cannot submit while another document action is busy', async () => {
     const ui = mountBibliography();
     ui.props.busy = true;
     await Vue.nextTick();
