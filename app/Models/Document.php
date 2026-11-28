@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\DocumentStatus;
 use App\Enums\PdfStructureStatus;
 use App\Enums\TextDiagnostic;
+use App\Support\BibliographicMetadata;
 use Database\Factories\DocumentFactory;
 use Illuminate\Database\Eloquent\Attributes\Guarded;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -17,6 +18,7 @@ use Illuminate\Support\Carbon;
 use LogicException;
 
 /**
+ * @property array<string, mixed>|null $bibliographic_metadata
  * @property int $id
  * @property int $project_id
  * @property string $original_name
@@ -59,6 +61,7 @@ class Document extends Model
             'pdf_structure_status' => PdfStructureStatus::class,
             'text_diagnostic' => TextDiagnostic::class,
             'size' => 'integer',
+            'bibliographic_metadata' => 'array',
             'local_inspected_at' => 'datetime',
             'upload_expires_at' => 'datetime',
         ];
@@ -66,6 +69,11 @@ class Document extends Model
 
     protected static function booted(): void
     {
+        static::saving(function (self $model): void {
+            if ($model->isDirty('bibliographic_metadata')) {
+                $model->bibliographic_metadata = BibliographicMetadata::validate($model->bibliographic_metadata);
+            }
+        });
         static::updating(function (self $document): void {
             if ($document->isDirty(['id', 'project_id', 'sha256', 'size', 'mime'])) {
                 throw new LogicException('Document identity and content metadata are immutable.');

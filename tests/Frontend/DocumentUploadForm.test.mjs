@@ -693,6 +693,10 @@ await test('Documents owns refresh and separates accepted structure from failed 
             __esModule: true,
             default: UploadStub,
         },
+        '@/components/projects/DocumentBibliographyForm.vue': {
+            __esModule: true,
+            default: wrapper('div'),
+        },
         '@/components/projects/DocumentActions.vue': {
             __esModule: true,
             default: wrapper('div'),
@@ -1062,6 +1066,10 @@ function mountProjectLifecycle(status = 'deleting') {
             default: wrapper('h1'),
         },
         '@/components/projects/DocumentUploadForm.vue': {
+            __esModule: true,
+            default: wrapper('div'),
+        },
+        '@/components/projects/DocumentBibliographyForm.vue': {
             __esModule: true,
             default: wrapper('div'),
         },

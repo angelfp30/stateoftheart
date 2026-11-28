@@ -36,6 +36,17 @@ class DocumentPolicy
         return $this->view($user, $document);
     }
 
+    public function updateBibliography(User $user, Document $document): Response
+    {
+        $owner = $this->view($user, $document);
+        if ($owner->denied()) {
+            return $owner;
+        }
+
+        return $document->status === DocumentStatus::Stored && $document->project->status === ProjectStatus::Draft
+            ? Response::allow() : Response::deny('El documento no está disponible para edición.');
+    }
+
     public function update(User $user, Document $document): Response
     {
         $owner = $this->view($user, $document);

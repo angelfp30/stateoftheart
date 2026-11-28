@@ -43,7 +43,7 @@ La plataforma **no reemplaza la evaluación científica independiente**. Sus rep
 - **Uso general:** el usuario crea un proyecto, aporta un tema y **al menos cinco PDF para iniciar un análisis**; puede conservar un proyecto borrador con 0–4 documentos. No se exige que el usuario general cargue exactamente diez PDF, ni que sus revistas sean Q1/Q2.
 - **Estudio del investigador:** muestra prevista de **175 artículos**, organizada en **25 corpus temáticos de siete artículos**, distribuidos en **cinco áreas de investigación** (selección de áreas definida por el estudio externo). La selección bibliográfica experimental se realizará **fuera de la plataforma**: Scopus, acceso abierto, criterios temáticos y revistas Q1/Q2 según **CiteScore Percentile de Scopus**, no SJR/SCImago. Estos filtros **no son una restricción para todos los usuarios**.
 
-**Cuartiles de referencia del estudio:** Q1 percentil ≥75; Q2 50–<75; Q3 25–<50; Q4 <25. Preservar año y categoría temática de CiteScore. El acceso a API de Scopus queda por verificar; no hacer depender el MVP de la disponibilidad de credenciales de Elsevier. No confundir la clasificación de revistas con extracción científica del PDF.
+**Cuartiles de referencia del estudio:** Q1 percentil ≥75; Q2 50–<75; Q3 25–<50; Q4 <25. Preservar año y categoría temática de CiteScore. La selección y el registro bibliométricos se realizan exclusivamente fuera de la plataforma; no habrá integración Scopus en el MVP. No confundir la clasificación de revistas con extracción científica del PDF.
 
 **Contexto académico:** el proyecto cuenta con asesoría docente, pero la plataforma es una solución informática, no el sistema de gestión de una tesis ni de sus evaluaciones.
 
@@ -150,18 +150,20 @@ Los nombres siguientes son **contratos lógicos**, no instrucciones para crear t
 
 ### 5.1. Identidad y almacenamiento
 
-| Entidad               | Campos imprescindibles                                                                                          | Reglas                                                 |
-| --------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `projects`            | `id`, `user_id`, `title`, `research_topic`, `status`, timestamps                                                | Usuario dueño, borrador admite 0–4 PDF.                |
-| `documents`           | `id`, `project_id`, `original_name`, `private_path`, `sha256`, `mime`, `size`, `status`, timestamps             | PDF privado, hash íntegro, autorizar cualquier acceso. |
-| `document_metadata`   | `document_id`, `title`, `authors`, `year`, `doi`, `journal`, `issn`, `source`, `verification_status`            | Distinguir metadatos IA, usuario, proveedor externo.   |
-| `analysis_runs`       | `id`, `project_id`, `topic_snapshot`, `model_id`, `prompt_bundle_version`, `rag_settings`, `status`, timestamps | Nueva ejecución no reemplaza anterior.                 |
-| `run_documents`       | `run_id`, `document_id`, `sha256_snapshot`, `position`, proveedor/recurso opcional                              | Lista inmutable de insumos de la ejecución.            |
-| `run_stages`          | `run_id`, `stage`, `status`, `attempts`, `started_at`, `completed_at`, `error_code`                             | Recuperar fallos por etapa sin duplicaciones.          |
-| `prompt_versions`     | `stage`, `version`, `content_hash`, `schema_version`, `created_at`                                              | Preservar prompt usado por ejecución.                  |
-| `generated_artifacts` | `id`, `run_id`, `kind`, `private_path`, `sha256`, timestamps                                                    | DOCX, artefactos auxiliares si se habilitan.           |
+| Entidad                            | Campos imprescindibles                                                                                          | Reglas                                                                       |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `projects`                         | `id`, `user_id`, `title`, `research_topic`, `status`, timestamps                                                | Usuario dueño, borrador admite 0–4 PDF.                                      |
+| `documents`                        | `id`, `project_id`, `original_name`, `private_path`, `sha256`, `mime`, `size`, `status`, timestamps             | PDF privado, hash íntegro, autorizar cualquier acceso.                       |
+| `documents.bibliographic_metadata` | `title`, `authors`, `year`, `journal`, `doi`; JSONB nullable                                                    | Manual y opcional; copia en `run_documents.bibliographic_metadata_snapshot`. |
+| `analysis_runs`                    | `id`, `project_id`, `topic_snapshot`, `model_id`, `prompt_bundle_version`, `rag_settings`, `status`, timestamps | Nueva ejecución no reemplaza anterior.                                       |
+| `run_documents`                    | `run_id`, `document_id`, `sha256_snapshot`, `position`, proveedor/recurso opcional                              | Lista inmutable de insumos de la ejecución.                                  |
+| `run_stages`                       | `run_id`, `stage`, `status`, `attempts`, `started_at`, `completed_at`, `error_code`                             | Recuperar fallos por etapa sin duplicaciones.                                |
+| `prompt_versions`                  | `stage`, `version`, `content_hash`, `schema_version`, `created_at`                                              | Preservar prompt usado por ejecución.                                        |
+| `generated_artifacts`              | `id`, `run_id`, `kind`, `private_path`, `sha256`, timestamps                                                    | DOCX, artefactos auxiliares si se habilitan.                                 |
 
-La información de CiteScore (cuando se registre) debe incluir **percentil, año, categoría, fuente y fecha de consulta**. No imponer su consulta al usuario general ni impedir funcionamiento offline de Scopus.
+La información de CiteScore se registra externamente por el investigador, con percentil, año, categoría, fuente y fecha de consulta. No implementar bibliometría, importadores, Scopus/Crossref, extracción bibliográfica Gemini, comprobación por campo, historial detallado, tipos múltiples ni APA 7 en el MVP.
+
+**Decisión bibliográfica definitiva — 28 de noviembre de 2026:** cinco campos manuales opcionales en `documents.bibliographic_metadata`: título, autores como lista ordenada de nombres literales, año, revista y DOI. Copia inmutable en `run_documents.bibliographic_metadata_snapshot` al crear la ejecución; sin backfill. No intervienen en fingerprint científico, prompts ni P1–P6. Desplegable en la vista documental para guardar/eliminar, con avisos de procedencia manual, ausencia de verificación automática y efecto solo sobre futuras ejecuciones. Sin metadatos completos también se puede cargar y analizar. Detalle: [Bibliografía mínima MVP](docs/BIBLIOGRAFIA_MINIMA_MVP.md).
 
 ### 5.2. Evidencias y extracción
 
@@ -316,7 +318,7 @@ El DOCX contendrá **síntesis temática comparativa**, con citas científicas a
 
 **Selección:** el Word puede contener menos hallazgos que la matriz; es correcto si las omisiones son justificables y la síntesis conserva cobertura suficiente. Toda aparición real debe ser trazable, incluso hallazgos no previstos en el plan de selección.
 
-**Bibliografía:** usar metadatos verificables y citas vinculadas a fuentes utilizadas; no inventar DOI o autores. El estilo exacto debe documentarse antes de la exportación definitiva (preferencia del artículo/proyecto); no asumir que toda publicación de la muestra debe citarse solo por pertenecer al conjunto.
+**Bibliografía definitiva del MVP:** conservar literalmente los marcadores internos `[D1]`, `[D2]`, etc. y P4. Enriquecer únicamente el catálogo de fuentes utilizadas con los cinco campos opcionales aportados manualmente, sin verificación automática ni conformidad APA 7. `bibliography_verified=false`; no inventar DOI, autores ni datos faltantes. Sin metadatos se conserva nombre archivado y marcador. Regenerar usa el snapshot de ejecución, nunca los datos actuales del documento, sin repetir P1–P6 ni HTTP. Sin snapshot se conserva paquete v1 exacto; con metadatos congelados, v2. No incorporar todo el corpus por defecto ni transformar citas a autor–año.
 
 ### 7.2. Reportes visibles
 
@@ -388,7 +390,7 @@ Que Gemini genere una lista de afirmaciones no garantiza que sea exhaustiva. Imp
 
 - Respuestas de IA sujetas a validación de esquema, tipos, rangos, IDs y relaciones.
 - Cada ID de fuente o bloque debe pertenecer al mismo `run`.
-- Citas bibliográficas sin referencia respaldada se marcan para revisión o impiden publicar la cita; nunca se inventan.
+- Los marcadores internos conservan su vínculo documental. El catálogo manual declara ausencia de verificación automática y no certifica la ciencia; si faltan metadatos se usa la alternativa documental, sin inventar referencias ni bloquear el análisis.
 - Si el sistema no puede completar un resultado mínimo, falla explícitamente o lo entrega como incompleto, no como éxito total.
 
 ---
@@ -513,11 +515,11 @@ No se automatiza dentro de la plataforma. Se realiza mediante las fichas externa
 | Citas y páginas PDF                  | Capacidad variable del proveedor               | Usar anotaciones reales; `page=null` si no se devuelve.                                                |
 | Indexación aislada vs. reutilización | Estrategia inicial por ejecución               | Probar costos, aislamiento, limpieza y duplicación.                                                    |
 | Longitud final de síntesis           | Orientación flexible 4–6 párrafos/10 artículos | Ajustar en piloto por suficiencia, no imponer como regla dura.                                         |
-| Estilo bibliográfico DOCX            | Por fijar                                      | Elegir estilo requerido por el trabajo e implementar usando metadatos verificados.                     |
+| Catálogo bibliográfico DOCX          | Definitivo MVP: alternativa A                  | Marcadores internos y cinco campos manuales opcionales; sin APA 7 ni autor–año.                        |
 | Tamaño/cantidad máxima PDF           | Configurable                                   | Determinar por API, entorno, costos y prueba real.                                                     |
 | Escaneo/OCR de PDF                   | Por probar                                     | Marcar PDF no procesable o definir soporte adicional; no prometer OCR por defecto.                     |
 | Cobertura de afirmaciones P6         | Riesgo metodológico                            | Control de texto completo y revisión independiente externa.                                            |
-| Cuartiles Scopus                     | Investigación externa                          | Registrar CiteScore Percentile con año/categoría; no bloquear MVP.                                     |
+| Cuartiles Scopus                     | Investigación externa                          | Selección y registro externos; no implementar bibliometría en la plataforma.                           |
 | Revisión por expertos                | Fuera del sistema; invitaciones pendientes     | No implementar hasta que cambie explícitamente el alcance (actualmente no aprobado).                   |
 | Auditoría descriptiva (20 %)         | Propuesta piloto                               | Acordar muestra antes de evaluación final; solo afecta fichas externas.                                |
 | Supuestos de extensibilidad          | No aprobados                                   | No inventar dashboards, roles múltiples, pagos, motor colaborativo o evaluación interna.               |

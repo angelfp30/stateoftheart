@@ -57,7 +57,7 @@ final class EvidenceRetrievalFixtures
     }
 
     /** Actual F2.3 C3/C4/C6 preparation with HTTP fake, never a forged ready row. */
-    public static function ready(?array $samples = null, ?\Closure $onRequested = null): array
+    public static function ready(?array $samples = null, ?\Closure $onRequested = null, ?\Closure $beforeRun = null): array
     {
         Storage::fake('documents', ['throw' => true]);
         Bus::fake();
@@ -72,6 +72,9 @@ final class EvidenceRetrievalFixtures
             Document::factory()->for($project)->create(['private_path' => $path, 'original_name' => $name.'.pdf',
                 'sha256' => hash('sha256', $sample['bytes']), 'size' => strlen($sample['bytes'])]);
             Storage::disk('documents')->put($path, $sample['bytes']);
+        }
+        if ($beforeRun !== null) {
+            $beforeRun($project);
         }
         $run = app(CreateAnalysisRun::class)->handle($project->user, $project, AnalysisRunFixtures::ids($project), (string) Str::uuid(), AnalysisConfiguration::documentSimulation());
         $preparation = app(RequestFileSearchPreparation::class)->handle($project->user, $run);

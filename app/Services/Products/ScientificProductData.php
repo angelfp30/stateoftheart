@@ -8,6 +8,7 @@ use App\Models\RunStage;
 use App\Models\User;
 use App\Services\Analysis\ScientificFailure;
 use App\Services\Analysis\ScientificResults;
+use App\Support\BibliographicMetadata;
 use Illuminate\Support\Facades\Gate;
 
 /** Builds offline products exclusively from the authorized, persisted reader. */
@@ -39,8 +40,13 @@ final class ScientificProductData
         $p5 = $packages['P5'][0] ?? null;
         $p6 = $packages['P6'][0] ?? null;
         $documents = [];
+        $bibliographies = [];
         foreach ($run->runDocuments()->orderBy('id')->get() as $index => $selected) {
             $p1 = $packages['P1'][$selected->id] ?? null;
+            $metadata = BibliographicMetadata::validate($selected->bibliographic_metadata_snapshot);
+            if ($metadata !== null) {
+                $bibliographies[$selected->id] = $metadata;
+            }
             if ($p1 !== null && ($p1['run_document_id'] !== $selected->id || $p1['document_id'] !== $selected->document_id
                 || $p1['original_sha256'] !== $selected->sha256_snapshot || $p1['input_fingerprint'] !== $run->input_fingerprint)) {
                 throw new ScientificFailure('product_document_identity');
@@ -75,12 +81,22 @@ final class ScientificProductData
             && count(array_filter($units, fn ($unit) => $unit['state'] !== 'completed')) === 0;
         $used = array_unique(array_merge([], ...array_column($blocks, 'related_document_refs')));
 
-        return ['format_version' => 1, 'run_id' => $run->id, 'project_id' => $run->project_id,
+        $references = array_values(array_filter($documents, fn ($document) => in_array($document['document_ref'], $used, true)));
+        foreach ($references as &$reference) {
+            if (isset($bibliographies[$reference['run_document_id']])) {
+                $reference['bibliographic_metadata'] = $bibliographies[$reference['run_document_id']];
+                $reference['bibliographic_source'] = 'user';
+                $reference['catalogue_text'] = BibliographicMetadata::reference($reference);
+            }
+        }
+        unset($reference);
+
+        return ['format_version' => $bibliographies === [] ? 1 : 2, 'run_id' => $run->id, 'project_id' => $run->project_id,
             'input_fingerprint' => $run->input_fingerprint, 'topic' => $run->topic_snapshot,
             'run_status' => $run->status->value, 'run_error' => $run->error_code,
             'availability' => $complete ? 'technically_complete' : 'partial',
             'docx_available' => $docx, 'simulation_only' => true, 'scientifically_approved' => false,
-            'semantic_review' => 'required', 'notice' => self::NOTICE, 'reference_policy' => self::REFERENCES,
+            'semantic_review' => 'required', 'notice' => self::NOTICE, 'reference_policy' => $bibliographies === [] ? self::REFERENCES : BibliographicMetadata::NOTICE,
             'units' => $units, 'extraction' => $documents,
             'findings' => $p2 === null ? null : $this->section($p2, ['id', 'status', 'error', 'findings', 'candidate_count']),
             'gaps' => $p2 === null ? null : array_values(array_filter($p2['findings'], fn ($finding) => $finding['proposal']['type'] === 'research_gap')),
@@ -88,7 +104,7 @@ final class ScientificProductData
             'writing' => $p4 === null ? null : $this->section($p4, ['id', 'technical_valid', 'status', 'error', 'writing_blocks', 'blocks_sha256', 'warnings', 'writing_scope', 'semantic_checks_pending']),
             'utilization' => $p5 === null ? null : $this->section($p5, ['id', 'technical_valid', 'status', 'error', 'observation_only', 'proposal', 'usage_matches', 'source_usage', 'warnings', 'semantic_checks_pending']),
             'traceability' => $p6 === null ? null : $this->section($p6, ['id', 'technical_valid', 'status', 'error', 'observation_only', 'proposal', 'claims', 'coverage', 'warnings', 'semantic_checks_pending']),
-            'references' => array_values(array_filter($documents, fn ($document) => in_array($document['document_ref'], $used, true)))];
+            'references' => $references];
     }
 
     /** @param array<string,mixed> $package

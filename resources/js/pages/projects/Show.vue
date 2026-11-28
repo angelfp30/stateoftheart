@@ -5,6 +5,7 @@ import ProjectController from '@/actions/App/Http/Controllers/ProjectController'
 import Heading from '@/components/Heading.vue';
 import DocumentUploadForm from '@/components/projects/DocumentUploadForm.vue';
 import DocumentActions from '@/components/projects/DocumentActions.vue';
+import DocumentBibliographyForm from '@/components/projects/DocumentBibliographyForm.vue';
 import { documentStatusLabels, textDiagnosticLabels } from '@/types/document';
 import type { DocumentSummary } from '@/types/document';
 import InputError from '@/components/InputError.vue';
@@ -55,8 +56,12 @@ const projectDeleteError = computed(
         projectDeleteNetworkError.value,
 );
 const documentBusy = ref<Record<number, boolean>>({});
+const bibliographyBusy = ref<Record<number, boolean>>({});
 const actionsBusy = computed(() =>
-    Object.values(documentBusy.value).some(Boolean),
+    [
+        ...Object.values(documentBusy.value),
+        ...Object.values(bibliographyBusy.value),
+    ].some(Boolean),
 );
 const refreshing = ref(false);
 const listError = ref('');
@@ -220,10 +225,29 @@ function refreshDocuments(): void {
                         Puedes volver a seleccionar el mismo PDF para reintentar
                         la carga.
                     </p>
+                    <DocumentBibliographyForm
+                        v-if="document.can_edit_bibliography"
+                        :key="document.id"
+                        :project-id="project.id"
+                        :document-id="document.id"
+                        :metadata="document.bibliographic_metadata"
+                        :busy="
+                            uploadBusy ||
+                            refreshing ||
+                            deletingProject ||
+                            !!documentBusy[document.id]
+                        "
+                        @busy="bibliographyBusy[document.id] = $event"
+                    />
                     <DocumentActions
                         :project-id="project.id"
                         :document="document"
-                        :busy="uploadBusy || refreshing || deletingProject"
+                        :busy="
+                            uploadBusy ||
+                            refreshing ||
+                            deletingProject ||
+                            !!bibliographyBusy[document.id]
+                        "
                         @busy="documentBusy[document.id] = $event"
                     />
                 </li>

@@ -206,7 +206,8 @@ test('private document summaries contain no location hashes tokens or raw diagno
     $project = Project::factory()->create();
     $this->actingAs($project->user)->post(route('projects.documents.store', $project), ['file' => pdfUpload()])->assertSessionHasNoErrors();
     $this->get(route('projects.show', $project))->assertInertia(fn (Assert $page) => $page
-        ->where('canUpload', true)->has('documents', 1)->has('documents.0', 9)
+        ->where('canUpload', true)->has('documents', 1)->has('documents.0', 11)
+        ->where('documents.0.bibliographic_metadata', null)->where('documents.0.can_edit_bibliography', true)
         ->missing('documents.0.private_path')->missing('documents.0.sha256')->missing('documents.0.upload_token')
         ->missing('documents.0.diagnostic_code'));
     $this->get('/storage/'.$project->documents()->sole()->private_path)->assertForbidden();

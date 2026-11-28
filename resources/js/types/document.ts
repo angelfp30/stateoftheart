@@ -1,4 +1,14 @@
+export interface BibliographicMetadata {
+    title: string | null;
+    authors: string[];
+    year: number | null;
+    journal: string | null;
+    doi: string | null;
+}
+
 export interface DocumentSummary {
+    bibliographic_metadata: BibliographicMetadata | null;
+    can_edit_bibliography: boolean;
     id: number;
     original_name: string;
     size: number;

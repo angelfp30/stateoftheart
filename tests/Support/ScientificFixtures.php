@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Http;
 
 final class ScientificFixtures
 {
-    public static function ready(int $count = 5): array
+    public static function ready(int $count = 5, ?\Closure $beforeRun = null): array
     {
         $samples = P1Fixtures::samples();
         if ($count !== 5) {
@@ -30,7 +30,7 @@ final class ScientificFixtures
             }
         }
         config(['file_search.simulate_scientific_preparation' => $count !== 5]);
-        $ready = EvidenceRetrievalFixtures::ready($samples);
+        $ready = EvidenceRetrievalFixtures::ready($samples, beforeRun: $beforeRun);
         self::fake($ready[0]);
 
         return $ready;

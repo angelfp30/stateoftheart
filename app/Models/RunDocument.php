@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\BibliographicMetadata;
 use Illuminate\Database\Eloquent\Attributes\Guarded;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -9,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use LogicException;
 
 /**
+ * @property array<string, mixed>|null $bibliographic_metadata_snapshot
  * @property int $id
  * @property int $run_id
  * @property int $project_id
@@ -28,11 +30,16 @@ class RunDocument extends Model
 
     protected function casts(): array
     {
-        return ['size_snapshot' => 'integer', 'position' => 'integer'];
+        return ['size_snapshot' => 'integer', 'position' => 'integer', 'bibliographic_metadata_snapshot' => 'array'];
     }
 
     protected static function booted(): void
     {
+        static::saving(function (self $model): void {
+            if ($model->isDirty('bibliographic_metadata_snapshot')) {
+                $model->bibliographic_metadata_snapshot = BibliographicMetadata::validate($model->bibliographic_metadata_snapshot);
+            }
+        });
         static::updating(fn () => throw new LogicException('Selected analysis documents are immutable.'));
         static::deleting(fn () => throw new LogicException('Selected analysis documents cannot be deleted.'));
     }

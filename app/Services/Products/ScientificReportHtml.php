@@ -3,6 +3,7 @@
 namespace App\Services\Products;
 
 use App\Services\Extraction\P1Prompt;
+use App\Support\BibliographicMetadata;
 
 /** Autonomous offline presentation. All source text is escaped; no scientific verdicts. */
 final class ScientificReportHtml
@@ -101,12 +102,12 @@ final class ScientificReportHtml
             }
         }
         $html .= $this->technical($data['writing'] ?? []);
-        $html .= '</section>'.$this->diagnostics($data).'<section id="references"><h2>Referencias documentales</h2><p>'.$this->e(ScientificProductRenderer::REFERENCE_NOTE).'</p>';
+        $html .= '</section>'.$this->diagnostics($data).'<section id="references"><h2>Referencias documentales</h2><p>'.$this->e(($data['format_version'] ?? 1) === 2 ? BibliographicMetadata::NOTICE : ScientificProductRenderer::REFERENCE_NOTE).'</p>';
         $rows = [];
         foreach ($data['references'] as $reference) {
             $metadata = array_diff_key($reference, ['extraction' => true]);
-            $rows[] = [$this->e('['.$reference['label'].']'), $this->e($reference['original_name']),
-                'Metadatos bibliográficos no verificados; alternativa documental.'.$this->technical($metadata)];
+            $rows[] = [$this->e('['.$reference['label'].']'), $this->e(BibliographicMetadata::reference($reference, false)),
+                (isset($reference['bibliographic_metadata']) ? $this->e(BibliographicMetadata::NOTICE) : 'Metadatos bibliográficos no verificados; alternativa documental.').$this->technical($metadata)];
         }
         $html .= $this->table(['Marcador conservado', 'Fuente utilizada', 'Disponibilidad bibliográfica'], $rows);
         $html .= '</section><footer><p>Reporte privado y autónomo. El JSON técnico se conserva por separado sin modificar su contrato.</p>';

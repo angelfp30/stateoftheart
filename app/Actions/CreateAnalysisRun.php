@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\Analysis\AnalysisConfiguration;
 use App\Services\Documents\DocumentFiles;
 use App\Services\Documents\ProjectFileLock;
+use App\Support\BibliographicMetadata;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
@@ -97,7 +98,9 @@ class CreateAnalysisRun
                     'configuration_snapshot' => $configuration,
                 ])->save();
                 foreach ($snapshots as $snapshot) {
-                    (new RunDocument)->forceFill(['run_id' => $run->id, ...$snapshot])->save();
+                    (new RunDocument)->forceFill(['run_id' => $run->id, ...$snapshot,
+                        'bibliographic_metadata_snapshot' => BibliographicMetadata::validate($selected->get($snapshot['document_id'])->bibliographic_metadata),
+                    ])->save();
                 }
 
                 return $run;

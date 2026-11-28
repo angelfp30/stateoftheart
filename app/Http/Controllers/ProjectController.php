@@ -73,7 +73,8 @@ class ProjectController extends Controller
                 'max_project_bytes' => (int) config('documents.max_project_size_kb') * 1024,
             ],
             'documents' => $project->documents()->orderByDesc('id')->get()->map(fn (Document $document): array => [
-                ...$document->only(['id', 'original_name', 'size', 'status', 'pdf_structure_status', 'text_diagnostic']),
+                ...$document->only(['id', 'original_name', 'size', 'status', 'pdf_structure_status', 'text_diagnostic', 'bibliographic_metadata']),
+                'can_edit_bibliography' => $request->user()->can('updateBibliography', $document),
                 'retry_available' => $project->status === ProjectStatus::Draft && ($document->status === DocumentStatus::UploadFailed || $document->hasExpiredUploadReservation()),
                 'can_download' => $request->user()->can('download', $document),
                 'can_delete' => $project->status === ProjectStatus::Draft && ($document->status !== DocumentStatus::Uploading || $document->hasExpiredUploadReservation()),

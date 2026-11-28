@@ -1,5 +1,7 @@
 # Productos científicos del MVP: DOCX y reportes
 
+> Decisión posterior definitiva, 28 de noviembre de 2026: [bibliografía mínima MVP](BIBLIOGRAFIA_MINIMA_MVP.md). Sustituye las propuestas históricas de APA 7, dossier por campo, bibliometría y tabla adicional de este documento. Se conserva este texto como evidencia del incremento anterior; el MVP usa cinco campos manuales opcionales y marcadores intactos.
+
 ## Autorización y alcance
 
 27 de noviembre de 2026. HEAD inicial `838f49943b818b00a1f6c98d2cb0ecf48cd30f90`, árbol limpio. El responsable confirma publicación y CI funcional aprobado manualmente; no se consulta CI remoto. Autoriza DOCX y reportes desde resultados integrados persistidos, evaluación de PHPWord y muestras privadas. Sin staging, commit o push.
@@ -107,7 +109,7 @@ Las fuentes actuales solo proporcionan identidad/nombre/SHA-256 y extracción/ev
 
 La elegibilidad de revistas Q1/Q2 corresponde a la muestra de investigación externa; no es una restricción general para cargar PDF o usar el MVP. No se añaden puntuaciones o fórmulas bibliométricas.
 
-### Diseño mínimo pendiente, sin implementar
+### Diseño mínimo histórico, sustituido por la decisión del 28 de noviembre
 
 Para habilitar referencias APA 7 y registrar revista/cuartil de manera reproducible se propone un contrato de metadatos separado de P1–P6:
 

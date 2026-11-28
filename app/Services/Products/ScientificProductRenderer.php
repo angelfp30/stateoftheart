@@ -2,6 +2,7 @@
 
 namespace App\Services\Products;
 
+use App\Support\BibliographicMetadata;
 use PhpOffice\PhpWord\IOFactory;
 use PhpOffice\PhpWord\PhpWord;
 use PhpOffice\PhpWord\Settings;
@@ -16,7 +17,7 @@ final class ScientificProductRenderer
     {
         foreach ([$data['topic'], $data['notice'],
             ...array_column($data['writing']['writing_blocks'], 'content'),
-            ...array_column($data['references'], 'original_name')] as $text) {
+            ...array_map(fn ($reference) => BibliographicMetadata::reference($reference), $data['references'])] as $text) {
             if (! mb_check_encoding($text, 'UTF-8')
                 || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x{FFFE}\x{FFFF}]/u', $text)) {
                 throw new RuntimeException('Text cannot be represented faithfully in XML.');
@@ -52,9 +53,9 @@ final class ScientificProductRenderer
                 $block['block_type'] === 'heading' ? 'SotaHeading' : 'SotaBody');
         }
         $section->addText('Referencias documentales', ['bold' => true], 'SotaHeading');
-        $section->addText(self::REFERENCE_NOTE, [], 'SotaReference');
+        $section->addText(($data['format_version'] ?? 1) === 2 ? BibliographicMetadata::NOTICE : self::REFERENCE_NOTE, [], 'SotaReference');
         foreach ($data['references'] as $reference) {
-            $section->addText('['.$reference['label'].'] '.$reference['original_name'], [], 'SotaReference');
+            $section->addText(BibliographicMetadata::reference($reference), [], 'SotaReference');
         }
         IOFactory::createWriter($word, 'Word2007')->save($path);
     }
