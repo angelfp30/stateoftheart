@@ -6,6 +6,7 @@ use App\Models\RunScientificProcessing;
 use App\Models\RunStage;
 use App\Services\FileSearch\FileSearchTrial;
 use App\Services\Gemini\InteractionResponse;
+use App\Support\PrivateRuntimeDirectory;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Storage;
@@ -62,7 +63,7 @@ final class ScientificReceipt
 
             return $previous;
         }
-        $disk->makeDirectory(dirname($path));
+        PrivateRuntimeDirectory::ensure($disk, dirname($path));
         $handle = @fopen($disk->path($path), 'x+b');
         if ($handle === false) {
             throw new ScientificFailure('receipt_storage');

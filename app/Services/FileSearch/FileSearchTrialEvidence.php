@@ -5,6 +5,7 @@ namespace App\Services\FileSearch;
 use App\Models\RunFileSearch;
 use App\Models\RunScientificProcessing;
 use App\Models\RunStage;
+use App\Support\PrivateRuntimeDirectory;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
@@ -129,7 +130,7 @@ final class FileSearchTrialEvidence
         $bytes = json_encode(['sha256' => FileSearchTrial::fingerprint($evidence), 'evidence' => $evidence], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT);
         $path = $this->path($runId, $cut);
         $disk = Storage::disk('local');
-        $disk->makeDirectory(dirname($path));
+        PrivateRuntimeDirectory::ensure($disk, dirname($path));
         if ($disk->exists($path)) {
             if ($disk->get($path) !== $bytes) {
                 throw new FileSearchCoordinationException('trial_evidence_exists');

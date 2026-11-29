@@ -6,6 +6,7 @@ use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use League\Flysystem\UnableToSetVisibility;
 use Symfony\Component\Process\Process;
 use Tests\Support\LinuxFileSearchProcess as Observer;
 use Tests\TestCase;
@@ -129,6 +130,10 @@ test('initialization private disks interoperate across distinct UIDs in the runt
         foreach (['documents', 'local', 'scientific_products'] as $name) {
             $disk = privateRuntimeDisk($name, $root);
             $disk->put('web/probe', 'web');
+            $disk->put('web/shared.lock', '');
+            if ($name === 'scientific_products') {
+                $disk->put('web/manifest.enc', 'web-initial');
+            }
             $disks[$name] = $disk->getConfig();
         }
         $descriptor = $root.'/configuration.json';
@@ -147,10 +152,29 @@ test('initialization private disks interoperate across distinct UIDs in the runt
         expect($result['uid'])->toBe($nobody['uid'])->and($result['gid'])->toBe(posix_getegid());
         foreach ($disks as $name => $config) {
             $disk = privateRuntimeDisk($name, $root);
-            expect($disk->get('web/probe'))->toBe('web-worker');
-            expect($disk->get('worker/probe'))->toBe('worker');
-            $disk->put('worker/probe', 'web-rewritten');
-            expect($disk->get('worker/probe'))->toBe('web-rewritten');
+            $evidence = $result['disks'][$name];
+            expect($evidence['cross_read'])->toBeTrue()->and($evidence['own_write'])->toBeTrue();
+            expect($evidence['foreign_put_supported'])->toBeFalse()
+                ->and($evidence['partial_content_changed'])->toBeTrue()
+                ->and($evidence['foreign_put_exception'])->toBe(UnableToSetVisibility::class)
+                ->and($evidence['foreign_directory_chmod_exception'])->toBe(UnableToSetVisibility::class);
+            expect($evidence['directory_reused_without_chmod'])->toBeTrue()
+                ->and($evidence['lock_inode_preserved'])->toBeTrue()->and($evidence['exclusive_created'])->toBeTrue();
+            expect($disk->get('web/probe'))->toBe('partial-write-before-chmod');
+            expect($disk->get('worker/probe'))->toBe('worker-own-rewrite');
+            expect($disk->get('web/exclusive'))->toBe('immutable-synthetic');
+            // Repair only the synthetic negative probe as its original owner, never treat it as success.
+            expect($disk->put('web/probe', 'web-restored'))->toBeTrue();
+            if ($name === 'scientific_products') {
+                expect(str_starts_with($disk->get('worker/runtime.docx'), 'PK'))->toBeTrue();
+                expect(fileperms($disk->path('worker/runtime.docx')) & 0777)->toBe(0660);
+                expect(filegroup($disk->path('worker/runtime.docx')))->toBe(posix_getegid());
+                expect($disk->get('web/manifest.enc'))->toBe('worker-atomic');
+                expect($evidence['atomic']['uid'])->toBe($nobody['uid'])->and($evidence['atomic']['mode'])->toBe('0660');
+                expect($disk->put('web/manifest.pending', 'web-atomic'))->toBeTrue();
+                expect($disk->move('web/manifest.pending', 'web/manifest.enc'))->toBeTrue();
+                expect($disk->get('web/manifest.enc'))->toBe('web-atomic');
+            }
             clearstatcache();
             expect(fileperms($disk->path('worker/probe')) & 0777)->toBe(0660, $name.' worker file');
             expect(filegroup($disk->path('worker/probe')))->toBe(posix_getegid());
@@ -160,7 +184,7 @@ test('initialization private disks interoperate across distinct UIDs in the runt
         file_put_contents(storage_path('framework/testing/linux-operational/observations.jsonl'),
             json_encode(['scenario' => 'initialization:runtime-group', 'distinct_uids' => true,
                 'group' => posix_getegid(), 'umask' => '0007', 'disks' => array_keys($disks),
-                'actual_php_fpm' => false, 'linux_approved' => false], JSON_THROW_ON_ERROR)."\n", FILE_APPEND | LOCK_EX);
+                'operations' => $result['disks'], 'actual_php_fpm' => false, 'linux_approved' => false], JSON_THROW_ON_ERROR)."\n", FILE_APPEND | LOCK_EX);
     } finally {
         umask($previous);
         if ($probeUnit !== null) {

@@ -5,69 +5,68 @@ Actualizado: 29 de noviembre de 2026.
 
 ## Base y evidencia vigente
 
-- Rama fix/linux-boundary-conformance; base del incremento actual:
-  a9bbf49ce550335995ccc1d662ecd79b3c03a315.
+- Rama fix/linux-boundary-conformance; base del incremento:
+  412034b54b6e7e3af861fd6f015d8ab221c57623.
   main intacta en 15d2b39615b660048e121b6503417f216df9e892.
-  Correccion focalizada y commit local autorizados; push/PR/integracion no.
-- Incrementos 811b0d4/fa2d952 funcionalmente aprobados. Recorrido integrado
-  cientifico completo con HTTP fake ya acreditado: no se repite ni cambia.
-- Diagnostic aprobado en 7f8a540: 2 pruebas/31 aserciones, captura sintetica y
-  distincion retorno sin HTTP. Capacidades vacias, identidades separadas,
-  codigo protegido y diagnostico preboot conservados.
-- Boundary 46314954321/1, checkout/workflow SHA a9bbf49 cotejados; Ubuntu
-  24.04.5, systemd 255, PHP 8.3.37. 9 aprobadas, 1 error, 5 pendientes,
-  115 aserciones, 13.98 s. No es conformidad completa.
-- Dataset documental aprobado otra vez: 77 aserciones, 1.212785 s; alcanza
-  boot/options/processing/http/processed/exit. Locks compartidos ya acreditados.
-- Dataset cientifico: error antes de boot, file_get_contents del descriptor,
-  ErrorException permission denied, worker.php:72. Diagnostico preservado.
-- [Evidencia y correccion detalladas](INICIALIZACION_LINUX_2026_11_29.md).
+  Correccion Flysystem y commit local autorizados; sin push/PR/integracion.
+- Incrementos 811b0d4/fa2d952 funcionalmente aprobados. Integracion completa
+  cientifica HTTP fake vigente: no se repite ni cambia P1-P6/prompts/modelo.
+- Diagnostic aprobado: 2 pruebas/31 aserciones. Inicializacion segura,
+  capacidades, identidades, codigo protegido y diagnostico preboot conservados.
+- Boundary 46317628873/1: SHA 412034b cotejado en artefactos. Resultado recibido
+  10 aprobadas, 1 error, 4 pendientes, 308 aserciones. No es conformidad completa.
+- Jobs documental y cientifico aprobados: 133 y 137 aserciones; ambos completan
+  boot/options/processing/http/processed/exit. No repetir sus diagnosticos.
+- Nuevo fallo en sonda cross-UID: put sobre web/probe ajeno modifica contenido
+  antes de fallar el chmod privado. Escritura de contenido no concede atributos.
+- [Evidencia, auditoria de recursos y correccion](INICIALIZACION_LINUX_2026_11_29.md).
 
-## Correccion focalizada para revision
+## Correccion Flysystem para revision
 
-- integratedConfigure perdia visibility/directory_visibility/permissions al
-  usar Storage::fake solo con throw. Flysystem recrea antecesores privados
-  0700; proteger signed 2750 y descriptor 0640 no permite atravesar testing.
-- Se conservan las opciones productivas en documents/local/scientific_products.
-  Solo harness; sin cambios productivos, permisos ampliados, tiempos o flags.
-- Se revisan originales, descriptores, autoridad, diarios, marcadores, recibos,
-  cortes, productos y recuperacion/redelivery que comparten esa fixture.
-- Snapshot nativo y aserciones existentes amplian evidencia de rutas reales,
-  UID/GID, modo y accesibilidad efectiva. El UUID/stat/ACL cientifico fallido
-  no estaba en el artefacto: la confirmacion POSIX corregida sigue pendiente.
-- Regresion nueva Windows: fallo reproducido antes, 1 prueba/18 aserciones
-  aprobadas despues. No certifica POSIX, systemd ni procesamiento cientifico.
-- Sintaxis/Pint focalizados y formato/enlaces/diff antes del commit.
-  No se repiten pruebas aprobadas sin relacion con el cambio.
+- Se conserva visibility=private y 0660/0770, UID dedicado, grupo runtime,
+  capacidades vacias, cgroups y autoridad/diario protegidos.
+- Defecto productivo localizado: repetir makeDirectory sobre carpetas de otro
+  UID y regenerar manifest.enc mediante put/chmod ajeno.
+- PrivateRuntimeDirectory reutiliza carpetas privadas locales sin chmod ajeno;
+  no repara historicos. Aplicado a locks de productos, recibos y cortes.
+- Productos: publicar manifest.pending de la nueva generacion mediante rename
+  bajo el mismo lock. No reemplazar locks, diarios, recibos o cortes inmutables.
+- Sonda nativa conserva rechazo explicito y contenido parcialmente modificado,
+  escritura propia/lectura cruzada, publicacion exclusiva, lock estable y
+  publicacion atomica de manifest por ambos UIDs. No acepta put parcial como exito.
+- Windows: directorios/publicacion 4/19, productos 1/11, recibos fsync 2/20,
+  cortes A/B 1/26 y DOCX nuevo 1/2: 9 pruebas/78 aserciones aprobadas.
+  Comprobaciones estaticas documentadas en el cierre.
+  Windows y fallos inyectados no acreditan el resultado nativo pendiente.
 
-## Siguiente paso minimo y bloqueos
+## Siguiente ejecucion y ruta experimental
 
 - Publicacion separada por el responsable; siguiente scope boundary.
-  No repetir diagnostic: no se modifica. Revisar los tres artefactos saneados.
-- Tras boundary aprobado, ejecutar blocked y scientific en ese orden y mismo
-  SHA. No solicitar full manual ahora; se conservan main/PR completos automaticos.
-- Siguen sin acreditar failure-db-lock, query-db-lock y http-timeout-descendants:
-  cgroup vacio y backend PostgreSQL ausente antes de liberar el bloqueo externo.
-- Pendientes ciencia nativa: 150 s, lease 180, retry_after 210, intentos/cola,
-  exclusiones/generaciones, recibo/no recibo y deadline persistida 3600.
-- Documental 90/105/120 y asercion 95 sin cambios. HTTP y presupuestos intactos;
-  no se modifica retry_after global. Terminacion local no cancela Gemini remoto.
-- [Ruta experimental supervisada propuesta](RUTA_EXPERIMENTAL_SUPERVISADA.md):
-  prioriza un operador/run y controles esenciales; no esta implementada/aprobada.
-- LINUX_OPERATIONALLY_APPROVED=false, pin no aprovisionado, Gemini cerrado.
-  Ningun permiso real emitido, trafico real o migracion fuera de testing.
+  Recuperar environment.json/observations.jsonl/junit.xml y cotejar checkout SHA.
+- Despues de boundary satisfactorio, blocked y scientific en paralelo: dos
+  dispatch, mismo SHA, runners y BD testing independientes. Aprobado; no se
+  modifica el workflow ni se solapan suites sobre la misma BD.
+- Full/CI funcional automaticos en main/PR conservados. No full manual ahora.
+- Pendientes los tres bloqueos originales, muerte cgroup/backend, redelivery,
+  exclusion/generaciones, recuperacion con/sin recibo y deadline cientifica.
+- Documental 90/105/120 y asercion 95; ciencia HTTP 10/120, job 150, lease 180,
+  retry_after 210 y total 3600 intactos. Global sin cambios. Muerte local no
+  acredita cancelacion remota; incierto no se reenvia ni autoriza otro corpus.
+- Modalidad supervisada aprobada conceptualmente. La
+  [ruta propuesta](RUTA_EXPERIMENTAL_SUPERVISADA.md) conserva historial;
+  la secuencia paralela anterior sustituye su orden secuencial de scopes.
+- Diseno de pin/opt-in/configuracion y firma/procedimiento se entrega separado
+  del commit Flysystem, sin implementarlo. Linux false, pin vacio y real cerrado.
 
 ## EC2 y requisitos acumulados
 
-- Release recibida 8d8f31f, workers reales inactivos. AWS/main intactos.
-- Shared .env/APP_KEY/storage persistentes; despliegue manual. OIDC/SSM pospuestos.
-- Pendientes cinco migraciones funcionales, PHPWord/Math/extensiones, disco
-  scientific_products, identidades/grupo runtime, permisos y verificacion FPM.
-- Instalar y acreditar la frontera externa y autoridad independiente requiere
-  autorizacion posterior; este arreglo de fake no exige cambios AWS nuevos.
+- Inspeccion EC2 de solo lectura por el responsable aprobada, en paralelo a CI.
+  Codex no accede a AWS. Instalaciones/migraciones/permisos requieren autorizacion.
+- Release recibida 8d8f31f, workers reales inactivos; shared/.env/APP_KEY/storage
+  persistentes. Despliegue manual y OIDC/SSM pospuestos.
+- Pendientes cinco migraciones, PHPWord/Math/extensiones, disco de productos,
+  identidades/grupo runtime, permisos FPM, unidades y verificacion efectiva EC2.
 - Respaldo cifrado disponible; transferencia externa/restauracion pendientes.
-- [Instalacion de frontera externa](FRONTERA_EXTERNA_LINUX.md).
-- [Ensayo funcional y barreras reales](ENSAYO_CIENTIFICO_GEMINI_2.md).
-- [Diagnostico previo](CONFORMIDAD_LINUX_2026_11_29.md) y
-  [evidencia historica Linux](F2_3.md): 39/42, 1257 aserciones, no sustituyen
-  regresiones afectadas por el nuevo lanzamiento systemd.
+- [Frontera e instalacion pendiente](FRONTERA_EXTERNA_LINUX.md).
+- [Contrato integrado y barreras reales](ENSAYO_CIENTIFICO_GEMINI_2.md).
+- Sin Gemini, permisos reales, trafico real, cambios AWS o migraciones fuera de testing.

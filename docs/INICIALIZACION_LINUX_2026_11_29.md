@@ -862,3 +862,92 @@ en main/PR permanece intacto; no hay push, PR, integracion ni cambios AWS aqui.
 La [ruta experimental supervisada](RUTA_EXPERIMENTAL_SUPERVISADA.md) es una
 propuesta para aprobacion independiente. No habilita la constante Linux, pin,
 credenciales, permisos reales o transporte.
+
+## Flysystem: atributos de inodes ajenos y contrato real entre UIDs
+
+Base 412034b54b6e7e3af861fd6f015d8ab221c57623; run 46317628873/1,
+scope boundary. Artefactos environment/observations/JUnit cotejados y conservados
+en storage/app/private/linux-initialization-20261129/run-46317628873-1/,
+ignorado por Git. Resultado recibido: 10 aprobadas, 1 error, 4 pendientes,
+308 aserciones. Dataset documental 133 aserciones/4.277290 s y cientifico
+137/17.921606 s: ambos alcanzan boot/options/processing/http/processed/exit.
+No se reabre su diagnostico ni se presenta boundary completo como aprobado.
+
+Falla la sonda entre UIDs distintos en private_runtime_probe.php:24, primer
+disco documents, al ejecutar put('web/probe', 'web-worker') sobre un inode
+creado por el observador. Laravel v13.40.0, Flysystem 3.36.0 y adaptador local
+3.35.3, segun composer.lock. LocalFilesystemAdapter::writeToFile primero escribe
+con file_put_contents y despues ejecuta setVisibility si esta configurada.
+La excepcion UnableToSetVisibility acredita que la escritura previa no devolvio
+false; no se conserva una lectura posterior de esos bytes en el fallo recibido.
+El grupo puede escribir contenido 0660 pero no hacer chmod de un inode ajeno,
+aunque solicite el mismo modo. No es falta de escritura general del directorio.
+La siguiente sonda debe acreditar expresamente el contenido parcial observado.
+
+### Auditoria focalizada de los tres discos
+
+| Recurso                                            | Contrato y efecto de la separacion de identidades                                                                                                                                                                                                                     |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| documents: temporal de subida y original publicado | Escritura por FPM, verificacion/hash y rename de su temporal; lectura por worker. No necesita put del worker sobre un PDF FPM. El original no se reescribe para recuperar. DeleteDocument elimina identidades verificadas bajo el lock existente.                     |
+| local: recibos cifrados y cortes A/B               | Creacion exclusiva x+b, fflush/fsync; lectura cruzada e idempotencia por contenido/identidad. No sustituir recibos/cortes existentes. Sus carpetas pueden ser de otro UID: repetir makeDirectory intentaba chmod innecesario.                                         |
+| scientific_products: JSON/HTML/DOCX por generacion | Escritura en UUID nuevo; lectura cruzada. Descargas web pueden generar productos; CLI products tambien. Nunca sobrescribir los archivos de una generacion anterior.                                                                                                   |
+| scientific_products: manifest.enc                  | Publicacion mutable por run/fuente bajo flock. Regenerar desde otra identidad intentaba put/chmod del manifest ajeno: defecto productivo confirmado por la ruta, sin evidencia dinamica EC2. Se sustituye solo este inode mutable mediante temporal privado y rename. |
+| scientific_products: locks                         | Inode c/flock compartido, sin truncar, cambiar atributos ni reemplazar. Repetir makeDirectory('locks') podia fallar incluso al leer productos creados por otra identidad.                                                                                             |
+| Autoridad/sobre/descriptor y diario independiente  | Lectura sin escritura de autoridad; diario append-only con flock. Fuera de cualquier reemplazo atomico de productos; sin cambios.                                                                                                                                     |
+| Logs, caches y probes historicos                   | Probes no participan en el ensayo integrado ni se habilitan. Los tres discos no contienen una ruta productiva adicional de put cruzado necesaria; no se cambia logging ni caches.                                                                                     |
+
+Correccion productiva minima: PrivateRuntimeDirectory reutiliza carpetas locales
+privadas existentes sin pedir otro chmod; crea solo las ausentes con el adaptador
+configurado. Rechaza disco no local, symlink final y, en Linux, acceso POSIX de
+otros usuarios. No repara permisos historicos ni promete acceso de grupo solo por
+existencia: la provision y las sondas efectivas siguen siendo necesarias.
+Se aplica a locks de productos, carpetas de recibos y carpetas de evidencia.
+No se cambia el formato, cifrado, bytes ni publicacion exclusiva de recibos/cortes.
+
+ScientificProducts publica manifest.pending dentro de su nueva generacion privada
+y lo mueve a manifest.enc bajo el mismo flock. El rename local es atomico; el
+chmod posterior del adaptador afecta el inode nuevo, propiedad del publicador.
+El bundle previo sigue legible si falla antes del rename. Las excepciones no se
+ocultan ni se devuelve exito parcial; una falla puede dejar una generacion no
+publicada para revision. No se promete durabilidad fsync nueva para productos:
+los recibos mantienen su garantia previa y los productos se pueden regenerar.
+El writer DOCX escribe directamente la ruta nueva de su generacion; se fija
+private sobre ese archivo propio antes del manifiesto, sin tocar DOCX historicos.
+La sonda nativa usa el renderer real y exige lectura cruzada/0660/grupo runtime.
+
+### Prueba nativa preparada y regresiones
+
+La sonda mantiene ambos UIDs y el grupo runtime. Para cada disco conserva lectura
+cruzada, escritura propia y su reescritura, creacion exclusiva y flock sobre el
+mismo inode. Exige rechazo de put cruzado directo y chmod de carpeta ajena;
+verifica contenido parcial cambiado antes del error y propietario/modo/inode
+originales conservados. Solo restaura ese archivo sintetico su propietario.
+No se considera compatible ese put ni se utiliza para datos productivos.
+En scientific_products acredita publicacion atomica por el segundo UID y vuelta
+por el primero con temporales propios privados, sin reescribir un manifest ajeno.
+Emite las operaciones admitidas/rechazadas y sus clases, sin contenido privado.
+La sonda usa throw=true tambien en local para hacer visible el error del adaptador;
+no cambia el throw productivo ni elimina visibility=private.
+
+Validacion local: cuatro pruebas/19 aserciones de carpetas y publicacion con
+fallos de atributos/publicacion inyectados; una regresion real de productos/11
+aserciones (propietario, manipulacion, regeneracion y manifiestos entre runs);
+dos regresiones de recibo tras fsync/20 aserciones (integro y alterado, sin reenvio).
+No acreditan POSIX entre UIDs ni systemd en Windows. Un primer intento no devolvio
+salida capturada y ya no estaba activo; se repitio la seleccion focalizada para
+conservar un resultado verificable. Logs en storage/app/private/flysystem-*.log.
+La regresion documental A/B aprueba 1 prueba/26 aserciones. El writer DOCX
+real con publicacion/verificacion privada aprueba otra prueba/2 aserciones.
+Total: 9 pruebas/78 aserciones. PHPStan productivo focalizado, sintaxis/Pint y
+formato/enlaces/diff se registran en el cierre antes del commit.
+
+Siguiente scope boundary; no diagnostic ni full manual. Tras boundary aprobado,
+blocked y scientific pueden ejecutarse simultaneamente en dispatch independientes,
+mismo SHA inmovil, runners/PostgreSQL/BD testing separados; aprobado por el
+responsable. Ninguna seleccion depende del estado o artefactos de la otra.
+No solapar suites sobre una misma BD. Automatismos completos de main/PR intactos.
+
+Este commit contiene exclusivamente correccion Flysystem, pruebas y evidencia
+operativa documental. El diseno de habilitacion/firma/procedimiento se entrega
+separadamente para revision; no se implementa, no modifica barreras y no emite
+permisos. AWS/main, transporte, tiempos, P1-P6 y presupuestos permanecen intactos.

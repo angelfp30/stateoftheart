@@ -5,6 +5,7 @@ namespace App\Services\Products;
 use App\Models\AnalysisRun;
 use App\Models\User;
 use App\Services\Analysis\ScientificFailure;
+use App\Support\PrivateRuntimeDirectory;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
@@ -36,6 +37,10 @@ final class ScientificProducts
             $names = ['reports.json', 'reports.html'];
             if ($data['docx_available']) {
                 $renderer->docx($data, $disk->path($prefix.'/state-of-the-art.docx'));
+                // The writer bypasses Flysystem; apply private visibility only to this new owned file.
+                if (! $disk->setVisibility($prefix.'/state-of-the-art.docx', 'private')) {
+                    throw new ScientificFailure('product_visibility_failed');
+                }
                 $names[] = 'state-of-the-art.docx';
             }
             $files = [];
@@ -50,7 +55,13 @@ final class ScientificProducts
             if ($this->source(app(ScientificProductData::class)->build($owner, $run)) !== $source) {
                 throw new ScientificFailure('product_source_changed');
             }
-            $disk->put($directory.'/manifest.enc', Crypt::encryptString(json_encode($manifest, JSON_THROW_ON_ERROR)));
+            // A foreign-owned manifest cannot be chmod'ed after an in-place put.
+            // Publish a new private inode under the same run lock; old bundles stay intact on failure.
+            $pending = $prefix.'/manifest.pending';
+            if (! $disk->put($pending, Crypt::encryptString(json_encode($manifest, JSON_THROW_ON_ERROR)))
+                || ! $disk->move($pending, $directory.'/manifest.enc')) {
+                throw new ScientificFailure('product_publication_failed');
+            }
 
             return $this->verify($data, $directory);
         });
@@ -116,7 +127,7 @@ final class ScientificProducts
     private function locked(AnalysisRun $run, \Closure $action): mixed
     {
         $disk = Storage::disk('scientific_products');
-        $disk->makeDirectory('locks');
+        PrivateRuntimeDirectory::ensure($disk, 'locks');
         $handle = fopen($disk->path('locks/'.$run->id.'.lock'), 'c');
         if ($handle === false || ! flock($handle, LOCK_EX)) {
             throw new RuntimeException('Cannot lock scientific products.');
