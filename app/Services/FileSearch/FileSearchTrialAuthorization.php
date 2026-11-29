@@ -197,18 +197,31 @@ final class FileSearchTrialAuthorization
      */
     private function transition(?array $before, array $after): void
     {
-        $phases = ['preparation' => 0, 'cleanup_only' => 1, 'revoked' => 2];
+        $manifest = $this->manifest();
+        $integrated = ($manifest['version'] ?? null) === 2;
+        $phases = $integrated ? ['preparation' => 0, 'science' => 1, 'cleanup_only' => 2, 'revoked' => 3]
+            : ['preparation' => 0, 'cleanup_only' => 1, 'revoked' => 2];
+        $budgets = $integrated ? $manifest['budgets'] : ['preparation' => 86, 'science' => 0, 'cleanup' => 40, 'total' => 126];
         if (array_keys($after) !== ['authorization', 'sequence', 'phase', 'used', 'last_end']
             || $after['authorization'] !== $this->expectedHash || ! is_int($after['sequence']) || $after['sequence'] < 0
             || ! isset($phases[$after['phase']]) || ! is_array($after['used'])
-            || array_diff($after['used'], ['preparation', 'cleanup']) !== []
-            || count($after['used']) > 126 || count(array_filter($after['used'], fn ($v) => $v === 'preparation')) > 86
-            || count(array_filter($after['used'], fn ($v) => $v === 'cleanup')) > 40
+            || array_diff(array_filter($after['used'], 'is_string'), ['preparation', 'cleanup']) !== []
+            || count($after['used']) > $budgets['total'] || count(array_filter($after['used'], fn ($v) => $v === 'preparation')) > $budgets['preparation']
+            || count(array_filter($after['used'], 'is_array')) > $budgets['science']
+            || count(array_filter($after['used'], fn ($v) => $v === 'cleanup')) > $budgets['cleanup']
             || ($after['last_end'] !== null && (! is_string($after['last_end']) || preg_match('/\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z\z/', $after['last_end']) !== 1))) {
             throw new FileSearchCoordinationException('trial_state_invalid');
         }
         foreach (array_keys($after['used']) as $intent) {
-            if (! is_int($intent) || $intent < 1) {
+            $value = $after['used'][$intent];
+            if ($integrated && is_string($intent) && preg_match('/\Ascience:[1-9][0-9]*\z/', $intent) === 1) {
+                if (! is_array($value) || array_keys($value) !== ['request_sha256', 'generation', 'lease_token', 'operator']
+                    || ! is_string($value['request_sha256']) || preg_match('/\A[0-9a-f]{64}\z/', $value['request_sha256']) !== 1
+                    || ! is_int($value['generation']) || $value['generation'] < 1 || ! is_string($value['lease_token'])
+                    || $value['operator'] !== $manifest['operator']) {
+                    throw new FileSearchCoordinationException('trial_state_invalid');
+                }
+            } elseif (! is_int($intent) || $intent < 1 || ! in_array($value, ['preparation', 'cleanup'], true)) {
                 throw new FileSearchCoordinationException('trial_state_invalid');
             }
         }

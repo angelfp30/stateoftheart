@@ -3,6 +3,7 @@
 namespace App\Services\FileSearch;
 
 use App\Jobs\AdvanceFileSearchPreparation;
+use App\Jobs\AdvanceScientificProcessing;
 use Closure;
 
 /** Effective process context, never serialized in a job or inferred from its queue. */
@@ -41,13 +42,38 @@ final class FileSearchTrialWorker
     /** Shared by the locked command and the Linux fake-HTTP operational fixture.
      * @return array<string, int|string>
      */
-    public function daemonArguments(int $runId): array
+    public function daemonArguments(int $runId, bool $science = false): array
     {
         $this->assertRun($runId);
+
+        if ($science) {
+            $profile = app(FileSearchTrial::class)->scientificProfile();
+            app(FileSearchTrial::class)->assertScience($profile, publication: true);
+
+            return ['connection' => 'scientific_trial', '--queue' => 'scientific-trial-'.$runId,
+                '--timeout' => 150, '--tries' => 1, '--sleep' => 1, '--max-time' => 3600];
+        }
 
         return ['connection' => 'file_search_trial',
             '--queue' => 'file-search-trial-'.$runId, '--timeout' => 90, '--tries' => 1,
             '--sleep' => 1, '--max-time' => 10800];
+    }
+
+    public function assertScientificJob(AdvanceScientificProcessing $job): void
+    {
+        $this->assertRun($job->runId);
+        $profile = app(FileSearchTrial::class)->scientificProfile();
+        app(FileSearchTrial::class)->assertScience($profile, publication: true);
+        $queue = 'scientific-trial-'.$job->runId;
+        if ($profile['limits']['job_seconds'] !== 150 || $job->timeout !== 150 || $job->tries !== 1
+            || $job->connection !== 'scientific_trial' || $job->queue !== $queue
+            || config('queue.connections.scientific_trial') !== [
+                'driver' => 'database', 'connection' => null, 'table' => 'jobs',
+                'queue' => 'scientific-trial-closed', 'retry_after' => 210, 'after_commit' => true,
+            ] || ($job->job !== null && ($job->job->timeout() !== 150
+                || $job->job->getConnectionName() !== 'scientific_trial' || $job->job->getQueue() !== $queue))) {
+            throw new FileSearchCoordinationException('trial_worker_job_profile');
+        }
     }
 
     public function assertJob(AdvanceFileSearchPreparation $job): void

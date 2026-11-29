@@ -4,6 +4,7 @@ namespace App\Services\Analysis;
 
 use App\Models\RunScientificProcessing;
 use App\Models\RunStage;
+use App\Services\FileSearch\FileSearchTrial;
 use App\Services\Gemini\InteractionResponse;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Crypt;
@@ -43,6 +44,10 @@ final class ScientificReceipt
             'http_status' => $response->status(), 'body_base64' => base64_encode($raw),
             'publication_eligible' => $eligible,
             'provider' => InteractionResponse::metadata($raw, $response->status(), $response->header('Retry-After'))];
+        if (($processing->snapshot['authorization_ref'] ?? null) !== null) {
+            $receipt['provider']['input_volume'] = FileSearchTrial::inputVolume(
+                json_decode($stage->request_body, true, 512, JSON_THROW_ON_ERROR));
+        }
         $bytes = json_encode($receipt, JSON_THROW_ON_ERROR);
         if (strlen($bytes) > self::reservation($processing->snapshot)) {
             throw new ScientificFailure('receipt_size_limit');

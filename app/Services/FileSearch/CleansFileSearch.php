@@ -219,7 +219,8 @@ trait CleansFileSearch
         $this->locks->assertHeld((string) $key, $lease);
         $control = FileSearchProviderControl::query()->whereKey($key)->lockForUpdate()->firstOrFail();
         $scientific = RunScientificProcessing::query()->whereKey($runId)->lockForUpdate()->first();
-        if ($scientific !== null && in_array($scientific->status, ['waiting', 'active', 'interrupted', 'awaiting_p5_p6'], true)) {
+        if ($scientific !== null && (in_array($scientific->status, ['waiting', 'active', 'interrupted', 'awaiting_p5_p6'], true)
+            || ($scientific->lease_token !== null && $scientific->lease_expires_at?->gt($this->clock())))) {
             throw new FileSearchCoordinationException('scientific_processing_active');
         }
         $policy = OperationalPolicy::configured(config('file_search.provider_project_key'), config('file_search.operational_policy'));

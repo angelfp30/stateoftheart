@@ -19,6 +19,7 @@ use App\Services\Evidence\SimulatedEvidenceRetrieval;
 use App\Services\Extraction\SimulatedP1Extraction;
 use App\Services\FileSearch\FileSearchCoordinationException;
 use App\Services\FileSearch\FileSearchProviderLock;
+use App\Services\FileSearch\FileSearchTrial;
 use App\Services\FileSearch\LocalPreparationWork;
 use App\Services\FileSearch\VerificationCheckpoint;
 use App\Services\Selection\SimulatedP3Selection;
@@ -64,9 +65,12 @@ final class ScientificProcessing
         if ($snapshot['model'] !== $model || $snapshot['documents'] !== $run->runDocuments()->count()) {
             throw new ScientificFailure('admission_conflict');
         }
-        if ((int) config('queue.connections.database.retry_after') <= $snapshot['limits']['lease_seconds']
-            || (ScientificProfile::provider($snapshot) && (int) config('queue.connections.database.retry_after') < $snapshot['limits']['retry_after_seconds'])) {
-            throw new ScientificFailure('unsafe_queue_timing');
+        $this->assertProviderQueue($snapshot);
+        if (app(FileSearchTrial::class)->integrated() || ($snapshot['authorization_ref'] ?? null) !== null) {
+            app(FileSearchTrial::class)->assertScience($snapshot);
+            if ($run->id !== app(FileSearchTrial::class)->runId()) {
+                throw new ScientificFailure('admission_conflict');
+            }
         }
         $snapshot['input_fingerprint'] = $run->input_fingerprint;
         $snapshot['provider_project_key'] = $run->fileSearch?->getAttribute('provider_project_key');
@@ -128,7 +132,9 @@ final class ScientificProcessing
                     foreach (['P2', 'P3', 'P4', 'P5', 'P6'] as $phase) {
                         (new RunStage)->forceFill(['run_id' => $current->id, 'stage' => $phase, 'position' => ++$position])->save();
                     }
-                    $this->dispatch($processing);
+                    if (! app(FileSearchTrial::class)->integrated() || $preparation->preparation_status->value === 'ready') {
+                        $this->dispatch($processing);
+                    }
 
                     return $processing;
                 });
@@ -140,14 +146,23 @@ final class ScientificProcessing
     {
         $runId = $processing->run_id;
         $generation = $processing->generation;
-        DB::afterCommit(static fn () => Bus::dispatch(new AdvanceScientificProcessing($runId, $generation)));
+        $due = ($processing->snapshot['authorization_ref'] ?? null) !== null
+            ? app(FileSearchTrial::class)->scientificDue($runId) : null;
+        DB::afterCommit(static fn () => Bus::dispatch((new AdvanceScientificProcessing($runId, $generation))
+            ->delay($due === null ? null : LocalPreparationWork::queueAvailableAt($due))));
     }
 
     /** Wake an existing opt-in only. C6 is still purely documentary when no admission exists. */
     public function wake(int $runId): void
     {
-        if (! app()->environment('testing') || ! RunScientificProcessing::query()->whereKey($runId)->where('status', 'waiting')->exists()) {
+        if ((! app()->environment('testing') && ! app(FileSearchTrial::class)->integrated()) || ! RunScientificProcessing::query()->whereKey($runId)->where('status', 'waiting')->exists()) {
             return;
+        }
+        if (app(FileSearchTrial::class)->integrated() && RunFileSearch::query()->find($runId)?->preparation_status->value !== 'ready') {
+            return;
+        }
+        if (app(FileSearchTrial::class)->integrated()) {
+            app(FileSearchTrial::class)->enterScience($runId);
         }
         $this->locked($runId, function ($run, $preparation, $processing): void {
             if ($processing === null || $processing->status !== 'waiting' || $preparation->preparation_status->value !== 'ready') {
@@ -176,6 +191,15 @@ final class ScientificProcessing
                 return;
             }
             ScientificProfile::assertCompatible(ScientificProfile::forProcessing($admission));
+            if (($admission->snapshot['authorization_ref'] ?? null) !== null) {
+                app(FileSearchTrial::class)->assertScience($admission->snapshot, publication: true);
+                app(FileSearchTrial::class)->assertScienceTime($admission);
+                if (! app(FileSearchTrial::class)->scientificEligible($runId)) {
+                    $this->dispatch($admission);
+
+                    return;
+                }
+            }
             if ($candidate->status === AnalysisRunStatus::Queued && $candidate->fileSearch?->preparation_status->value === 'ready') {
                 try {
                     // Complete original IO before the transaction that records the first start.
@@ -277,7 +301,8 @@ final class ScientificProcessing
         if ($limit < 1 || $limit > 100) {
             throw new ScientificFailure('invalid_recovery_limit');
         }
-        $ids = RunScientificProcessing::query()->whereIn('status', ['waiting', 'active', 'interrupted', 'awaiting_p5_p6'])
+        $ids = RunScientificProcessing::query()
+            ->when(app(FileSearchTrial::class)->integrated(), fn ($q) => $q->whereKey(app(FileSearchTrial::class)->runId()))->whereIn('status', ['waiting', 'active', 'interrupted', 'awaiting_p5_p6'])
             ->where(fn ($q) => $q->whereRaw("snapshot::jsonb->>'implementation_version' = '2'")->orWhereNotNull('continuation_snapshot'))
             ->where(fn ($q) => $q->where('status', 'awaiting_p5_p6')->orWhere('next_action_at', '<=', now()->format('Y-m-d H:i:s.uP'))->orWhere('lease_expires_at', '<=', now()->format('Y-m-d H:i:s.uP')))
             ->orderBy('run_id')->limit($limit)->pluck('run_id');
@@ -285,6 +310,9 @@ final class ScientificProcessing
         foreach ($ids as $runId) {
             $row = RunScientificProcessing::query()->whereKey($runId)->firstOrFail();
             ScientificProfile::guard($row->snapshot);
+            if (($row->snapshot['authorization_ref'] ?? null) !== null) {
+                app(FileSearchTrial::class)->assertScience($row->snapshot, publication: true);
+            }
             $this->assertProviderQueue($row->snapshot);
             try {
                 $count += (int) app(FileSearchProviderLock::class)->exclusive((string) $row->snapshot['provider_project_key'], function () use ($runId) {
@@ -328,7 +356,7 @@ final class ScientificProcessing
                                 $this->interruptLocked($run, $processing, 'transport_outcome_unknown');
                             }
 
-                            return $stage->stage === 'P5';
+                            return $stage->stage === 'P5' && $processing->status === 'active';
                         }
                         if ($stage === null || in_array($stage->state, ['uncertain', 'failed', 'blocked'], true)) {
                             return false;
@@ -458,6 +486,15 @@ final class ScientificProcessing
     /** Publish the next dispatch or terminal state in the same transaction as the unit result. */
     public function afterUnitLocked(AnalysisRun $run, RunScientificProcessing $processing, RunStage $stage): void
     {
+        if (($processing->snapshot['authorization_ref'] ?? null) !== null && $stage->state !== 'completed') {
+            if ($stage->state === 'uncertain') {
+                $this->interruptLocked($run, $processing, 'transport_outcome_unknown');
+            } else {
+                $this->failLocked($run, $processing, $stage->error_code ?? 'mandatory_results_incomplete');
+            }
+
+            return;
+        }
         if ($stage->stage === 'P6') {
             if (RunStage::query()->where('run_id', $run->id)->where('state', '!=', 'completed')->exists()) {
                 $this->failLocked($run, $processing, 'mandatory_results_incomplete');
@@ -529,8 +566,10 @@ final class ScientificProcessing
     /** @param array<string,mixed> $snapshot */
     private function assertProviderQueue(array $snapshot): void
     {
-        if (ScientificProfile::provider($snapshot)
-            && (int) config('queue.connections.database.retry_after') < $snapshot['limits']['retry_after_seconds']) {
+        $connection = ($snapshot['authorization_ref'] ?? null) !== null ? 'scientific_trial' : 'database';
+        $retry = (int) config('queue.connections.'.$connection.'.retry_after');
+        if ($retry <= $snapshot['limits']['lease_seconds']
+            || (ScientificProfile::provider($snapshot) && $retry < $snapshot['limits']['retry_after_seconds'])) {
             throw new ScientificFailure('unsafe_queue_timing');
         }
     }

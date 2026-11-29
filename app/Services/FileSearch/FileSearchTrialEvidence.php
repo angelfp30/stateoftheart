@@ -3,6 +3,8 @@
 namespace App\Services\FileSearch;
 
 use App\Models\RunFileSearch;
+use App\Models\RunScientificProcessing;
+use App\Models\RunStage;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
@@ -15,6 +17,11 @@ final class FileSearchTrialEvidence
             throw new FileSearchCoordinationException('trial_evidence_context');
         }
         $trial = app(FileSearchTrial::class);
+        if ($cut === 'A' && $trial->integrated() && Storage::disk('local')->exists($this->path($runId, 'A'))) {
+            $this->assertCutA($runId);
+
+            return $this->path($runId, 'A');
+        }
         if ($cut === 'A') {
             $trial->inspect($runId);
         }
@@ -22,14 +29,14 @@ final class FileSearchTrialEvidence
         $evidence = DB::transaction(function () use ($runId, $cut, $permission): array {
             DB::statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
             $p = RunFileSearch::query()->findOrFail($runId);
-            if ($p->ready_at === null || $p->remote_store_name === null || $p->documents()->count() !== 5) {
+            if ($p->ready_at === null || $p->remote_store_name === null || $p->documents()->count() !== count($permission['manifest']['documents'])) {
                 throw new FileSearchCoordinationException('trial_evidence_incomplete');
             }
             $checkpoint = $p->getAttribute('verification_checkpoint');
             $previous = null;
             if ($cut === 'A') {
                 if ($p->preparation_status->value !== 'ready' || $p->cleanup_status->value !== 'not_requested'
-                    || $p->documents()->where('status', 'active')->where('provider_state', 'STATE_ACTIVE')->count() !== 5) {
+                    || $p->documents()->where('status', 'active')->where('provider_state', 'STATE_ACTIVE')->count() !== count($permission['manifest']['documents'])) {
                     throw new FileSearchCoordinationException('trial_evidence_incomplete');
                 }
                 VerificationCheckpoint::assertEvidence($p, complete: true);
@@ -41,7 +48,7 @@ final class FileSearchTrialEvidence
                     || $a['evidence']['manifest'] !== $permission['manifest'] || $a['evidence']['store'] !== $p->remote_store_name
                     || array_intersect_key($permission['used'], $a['evidence']['used']) !== $a['evidence']['used']
                     || $p->cleanup_status->value !== 'completed' || $p->cleaned_at === null || $permission['phase'] !== 'revoked'
-                    || $p->documents()->where('status', 'deleted')->whereNotNull('deleted_at')->count() !== 5) {
+                    || $p->documents()->where('status', 'deleted')->whereNotNull('deleted_at')->count() !== count($permission['manifest']['documents'])) {
                     throw new FileSearchCoordinationException('trial_evidence_incomplete');
                 }
                 $cleanup = CleanupCheckpoint::validate($checkpoint['cleanup'] ?? null);
@@ -104,6 +111,13 @@ final class FileSearchTrialEvidence
                     'id', 'intent_id', 'run_document_id', 'kind', 'state', 'remote_resource_name', 'request_fingerprint', 'error_code', 'http_status',
                 ])->map(fn ($row) => array_map(fn ($v) => $v instanceof \BackedEnum ? $v->value : $v, $row))->all()];
             if ($cut === 'B') {
+                $scientific = RunScientificProcessing::query()->find($runId);
+                if ($scientific !== null) {
+                    $evidence['scientific'] = ['status' => $scientific->status, 'admission_sha256' => $scientific->fingerprint,
+                        'requests_reserved' => $scientific->requests_reserved, 'scientifically_approved' => false,
+                        'units' => RunStage::query()->where('run_id', $runId)->orderBy('position')->get()
+                            ->map->only(['id', 'stage', 'state', 'request_sha256', 'response_sha256', 'result_sha256', 'error_code'])->all()];
+                }
                 $evidence['cleanup'] = array_intersect_key($cleanup, array_flip(['phase', 'page_count', 'last_intent_id']));
                 $evidence['empty_inventory'] = ['documents' => [], 'observation_id' => $empty->id,
                     'checkpoint_sha256' => $empty->getAttribute('request_fingerprint'),
@@ -136,6 +150,37 @@ final class FileSearchTrialEvidence
         }
 
         return $path;
+    }
+
+    /** Recheck the exclusive cut against the signed identity and canonical resources, not visible names. */
+    public function assertCutA(int $runId): void
+    {
+        try {
+            $trial = app(FileSearchTrial::class);
+            $permission = $trial->evidence($runId);
+            $cut = json_decode(Storage::disk('local')->get($this->path($runId, 'A')), true, 32, JSON_THROW_ON_ERROR);
+            $p = RunFileSearch::query()->findOrFail($runId);
+            if (! hash_equals($cut['sha256'], FileSearchTrial::fingerprint($cut['evidence']))
+                || $cut['evidence']['cut'] !== 'A' || $cut['evidence']['manifest'] !== $permission['manifest']
+                || $cut['evidence']['authorization_sha256'] !== $permission['authorization_sha256']
+                || $cut['evidence']['store'] !== $p->remote_store_name
+                || array_intersect_key($permission['used'], $cut['evidence']['used']) !== $cut['evidence']['used']) {
+                throw new FileSearchCoordinationException('trial_cut_a_invalid');
+            }
+            foreach ($cut['evidence']['bindings'] as $binding) {
+                $document = $p->documents()->whereKey($binding['run_document_id'])->firstOrFail();
+                foreach (['remote_store_name', 'remote_document_name', 'remote_operation_name'] as $key) {
+                    if ($document->getAttribute($key) !== $binding[$key]) {
+                        throw new FileSearchCoordinationException('trial_cut_a_invalid');
+                    }
+                }
+            }
+            if (count($cut['evidence']['bindings']) !== $p->documents()->count()) {
+                throw new FileSearchCoordinationException('trial_cut_a_invalid');
+            }
+        } catch (\Throwable) {
+            throw new FileSearchCoordinationException('trial_cut_a_invalid');
+        }
     }
 
     private function path(int $runId, string $cut): string

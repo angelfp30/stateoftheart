@@ -4,12 +4,15 @@ namespace App\Console\Commands;
 
 use App\Actions\RecoverFileSearchDispatches;
 use App\Actions\RequestFileSearchPreparation;
+use App\Actions\RequestScientificProcessing;
 use App\Models\AnalysisRun;
+use App\Services\Analysis\ScientificProcessing;
 use App\Services\FileSearch\FileSearchAdmission;
 use App\Services\FileSearch\FileSearchTrial;
 use App\Services\FileSearch\FileSearchTrialAuthorization;
 use App\Services\FileSearch\FileSearchTrialEvidence;
 use App\Services\FileSearch\FileSearchTrialWorker;
+use App\Services\Products\ScientificProducts;
 use Illuminate\Console\Command;
 use Throwable;
 
@@ -32,6 +35,14 @@ class WorkFileSearchTrial extends Command
                     case 'prepare':
                         $analysis = AnalysisRun::query()->findOrFail($run);
                         app(RequestFileSearchPreparation::class)->handle($analysis->project->user, $analysis);
+                        if ($trial->integrated()) {
+                            $profile = $trial->scientificProfile();
+                            app(RequestScientificProcessing::class)->handle($analysis->project->user, $analysis, $profile['model'], $profile);
+                            if ($analysis->fileSearch->preparation_status->value === 'ready') {
+                                app(FileSearchTrialEvidence::class)->capture($run, 'A');
+                                app(ScientificProcessing::class)->wake($run);
+                            }
+                        }
 
                         return self::SUCCESS;
                     case 'cleanup':
@@ -41,12 +52,23 @@ class WorkFileSearchTrial extends Command
                             && (string) $this->option('confirm-run') === (string) $run);
 
                         return in_array($result, ['advanced', 'completed'], true) ? self::SUCCESS : self::FAILURE;
+                    case 'science-work':
+                        return $this->call('queue:work', $scope->daemonArguments($run, science: true));
+                    case 'science-recover':
+                        app(ScientificProcessing::class)->recover(1);
+
+                        return self::SUCCESS;
+                    case 'products':
+                        $analysis = AnalysisRun::query()->findOrFail($run);
+                        app(ScientificProducts::class)->generate($analysis->project->user, $analysis);
+
+                        return self::SUCCESS;
                     case 'recover':
                         app(RecoverFileSearchDispatches::class)->handle(1);
 
                         return self::SUCCESS;
                     case 'stop':
-                        $trial->stopPreparation($run);
+                        $trial->stopScience($run);
 
                         return self::SUCCESS;
                     case 'revoke':

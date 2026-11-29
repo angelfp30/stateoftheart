@@ -6,6 +6,7 @@ use App\Models\RunScientificProcessing;
 use App\Services\Claims\P6Prompt;
 use App\Services\Comparison\P2Prompt;
 use App\Services\Extraction\P1Prompt;
+use App\Services\FileSearch\FileSearchTrial;
 use App\Services\Selection\P3Prompt;
 use App\Services\Utilization\P5Prompt;
 use App\Services\Writing\P4Prompt;
@@ -21,6 +22,15 @@ final class ScientificProfile
     public static function guard(?array $snapshot = null): void
     {
         $snapshot ??= ScientificContext::current()?->snapshot();
+        if ($snapshot === null && app(FileSearchTrial::class)->integrated()) {
+            $snapshot = app(FileSearchTrial::class)->scientificProfile();
+        }
+        if ($snapshot !== null && ($snapshot['authorization_ref'] ?? null) !== null) {
+            app(FileSearchTrial::class)->assertScience($snapshot);
+            if ($snapshot['transport'] === 'live') {
+                return; // Real environment was checked before attachment and on every identity.
+            }
+        }
         if ($snapshot !== null && self::provider($snapshot)) {
             self::assertProvider($snapshot);
             if ($snapshot['transport'] !== 'http_fake') {
@@ -157,7 +167,8 @@ final class ScientificProfile
             || ! is_array($generation) || array_diff(array_keys($generation), ['thinking_level', 'thinking_summaries']) !== []
             || ! in_array($generation['thinking_level'] ?? null, $snapshot['model'] === 'gemini-3.5-flash-lite' ? ['minimal', 'low', 'medium', 'high'] : ['low', 'medium', 'high', 'xhigh'], true)
             || ! in_array($generation['thinking_summaries'] ?? null, ['none', 'auto'], true)
-            || ! array_key_exists('authorization_ref', $snapshot) || $snapshot['authorization_ref'] !== null
+            || ! array_key_exists('authorization_ref', $snapshot)
+            || ($snapshot['authorization_ref'] !== null && (! is_string($snapshot['authorization_ref']) || preg_match('/\A[0-9a-f]{64}\z/', $snapshot['authorization_ref']) !== 1))
             || ! is_array($snapshot['max_output_tokens'] ?? null) || ! is_array($limits)) {
             throw new ScientificFailure('invalid_provider_profile');
         }

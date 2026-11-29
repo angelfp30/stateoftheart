@@ -2,8 +2,11 @@
 
 namespace App\Services\Gemini;
 
+use App\Services\Analysis\ScientificContext;
 use App\Services\Analysis\ScientificFailure;
 use App\Services\Analysis\ScientificProfile;
+use App\Services\FileSearch\FileSearchTrial;
+use App\Services\FileSearch\FileSearchTrialAuthorization;
 use App\Services\FileSearch\ResourceNames;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\DB;
@@ -19,8 +22,8 @@ final class ScientificClient
     public function post(array $request, array $profile): Response
     {
         ScientificProfile::assertCompatible($profile);
-        // This boundary stays closed for live transport until signed scientific authorization exists.
-        $headers = $this->authorizationHeaders($profile);
+        // Signed authorization and operational Linux approval precede every live send.
+        ScientificProfile::guard($profile);
         if (DB::transactionLevel() !== 0) {
             throw new ScientificFailure('http_transaction_forbidden');
         }
@@ -48,27 +51,41 @@ final class ScientificClient
         ScientificProfile::safe(json_encode($request, JSON_THROW_ON_ERROR));
         $limit = $profile['limits']['response_bytes'];
 
-        $response = Http::acceptJson()->withHeaders(['Accept-Encoding' => 'identity', ...$headers])
-            ->connectTimeout($profile['limits']['connect_seconds'])->timeout($profile['limits']['http_seconds'])
-            ->withOptions([
-                'allow_redirects' => false, 'http_errors' => false, 'verify' => true, 'decode_content' => false,
-                'expect' => false, 'version' => '1.1', '_curl_retries' => 2,
-                'curl' => [CURLOPT_FRESH_CONNECT => true, CURLOPT_FORBID_REUSE => true],
-                'on_headers' => static function (ResponseInterface $response) use ($limit): void {
-                    $length = $response->getHeaderLine('Content-Length');
-                    if ($length !== '' && (! ctype_digit($length) || (float) $length > $limit)) {
-                        throw new ScientificFailure('scientific_response_budget');
-                    }
-                    if (! in_array(strtolower($response->getHeaderLine('Content-Encoding')), ['', 'identity'], true)) {
-                        throw new ScientificFailure('invalid_response_encoding');
-                    }
-                },
-                'progress' => static function ($total, $downloaded) use ($limit): void {
-                    if ($total > $limit || $downloaded > $limit) {
-                        throw new ScientificFailure('scientific_response_budget');
-                    }
-                },
-            ])->post(ScientificProfile::ENDPOINT, $request);
+        if (($profile['authorization_ref'] ?? null) !== null) {
+            $claim = ScientificContext::current();
+            if ($claim === null) {
+                throw new ScientificFailure('scientific_claim_required');
+            }
+            app(FileSearchTrial::class)->consumeScience($claim, $request);
+        }
+        $headers = $this->authorizationHeaders($profile);
+        try {
+            $response = Http::acceptJson()->withHeaders(['Accept-Encoding' => 'identity', ...$headers])
+                ->connectTimeout($profile['limits']['connect_seconds'])->timeout($profile['limits']['http_seconds'])
+                ->withOptions([
+                    'allow_redirects' => false, 'http_errors' => false, 'verify' => true, 'decode_content' => false,
+                    'expect' => false, 'version' => '1.1', '_curl_retries' => 2,
+                    'curl' => [CURLOPT_FRESH_CONNECT => true, CURLOPT_FORBID_REUSE => true],
+                    'on_headers' => static function (ResponseInterface $response) use ($limit): void {
+                        $length = $response->getHeaderLine('Content-Length');
+                        if ($length !== '' && (! ctype_digit($length) || (float) $length > $limit)) {
+                            throw new ScientificFailure('scientific_response_budget');
+                        }
+                        if (! in_array(strtolower($response->getHeaderLine('Content-Encoding')), ['', 'identity'], true)) {
+                            throw new ScientificFailure('invalid_response_encoding');
+                        }
+                    },
+                    'progress' => static function ($total, $downloaded) use ($limit): void {
+                        if ($total > $limit || $downloaded > $limit) {
+                            throw new ScientificFailure('scientific_response_budget');
+                        }
+                    },
+                ])->post(ScientificProfile::ENDPOINT, $request);
+        } finally {
+            if (($profile['authorization_ref'] ?? null) !== null) {
+                app(FileSearchTrial::class)->responseEnded(app(FileSearchTrial::class)->runId(), isset($response) ? $response->header('Retry-After') : null);
+            }
+        }
         if (strlen($response->body()) > $limit) {
             throw new ScientificFailure('scientific_response_budget');
         }
@@ -79,7 +96,7 @@ final class ScientificClient
         return $response;
     }
 
-    /** This is the sole credential boundary. Live authorization is unconditionally denied in increment 1.
+    /** Sole credential boundary; operational Linux approval remains deliberately absent.
      * @param  array<string,mixed>  $profile
      * @return array<string,string>
      */
@@ -89,7 +106,8 @@ final class ScientificClient
         if ($profile['transport'] === 'http_fake') {
             return [];
         }
-        // Unreachable until the independently reviewed signed scientific guard authorizes this send.
+        // The deployment gate is independent of profiles, flags and key presence.
+        FileSearchTrialAuthorization::assertRealEnvironment(); // Constant false: no live traffic or credential access in this increment.
         $key = config('gemini.api_key');
         if (! is_string($key) || preg_match('/\A[\x21-\x7e]{8,256}\z/', $key) !== 1) {
             throw new ScientificFailure('scientific_credentials_unavailable');

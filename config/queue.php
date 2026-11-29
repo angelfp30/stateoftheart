@@ -31,6 +31,12 @@ return [
 
     'connections' => [
 
+        // Native database queue for one signed integrated trial; no change to documentary timings.
+        'scientific_trial' => [
+            'driver' => 'database', 'connection' => null, 'table' => 'jobs',
+            'queue' => 'scientific-trial-closed', 'retry_after' => 210, 'after_commit' => true,
+        ],
+
         // Same jobs table; native daemon only, under an independently verified trial scope.
         'file_search_trial' => [
             'driver' => 'database', 'connection' => null, 'table' => 'jobs',

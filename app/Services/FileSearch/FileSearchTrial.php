@@ -2,10 +2,16 @@
 
 namespace App\Services\FileSearch;
 
+use App\Enums\AnalysisRunStatus;
 use App\Models\AnalysisRun;
 use App\Models\FileSearchProviderControl;
 use App\Models\RunFileSearch;
+use App\Models\RunScientificProcessing;
+use App\Models\RunStage;
 use App\Services\Analysis\AnalysisConfiguration;
+use App\Services\Analysis\ScientificContext;
+use App\Services\Analysis\ScientificProcessing;
+use App\Services\Analysis\ScientificProfile;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Support\Facades\DB;
@@ -21,6 +27,16 @@ final class FileSearchTrial
     private ?string $operator = null;
 
     private ?FileSearchTrialAuthorization $authorization = null;
+
+    public function integrated(): bool
+    {
+        return $this->signed() && ($this->manifest['version'] ?? null) === 2;
+    }
+
+    public function authorizationHash(): ?string
+    {
+        return $this->authorization?->hash();
+    }
 
     public function signed(): bool
     {
@@ -97,6 +113,10 @@ final class FileSearchTrial
     /** @return array<string, int|null> */
     public static function policy(): array
     {
+        if (app(self::class)->integrated()) {
+            return app(self::class)->manifest['policy'];
+        }
+
         return array_replace(OperationalPolicy::inventorySimulation(), [
             'min_request_interval_seconds' => 20, 'max_requests_per_window' => 126,
             'request_window_seconds' => 10800, 'document_window_seconds' => 600,
@@ -134,7 +154,7 @@ final class FileSearchTrial
             throw new FileSearchCoordinationException('trial_not_new');
         }
         $this->validateManifest($manifest, $operator);
-        $run = AnalysisRun::query()->findOrFail($manifest['run_id']);
+        $run = AnalysisRun::query()->with(['project', 'runDocuments.document'])->findOrFail($manifest['run_id']);
         if ($run->fileSearch !== null || $run->created_at->lt($this->now()->subMinutes(5))) {
             throw new FileSearchCoordinationException('trial_not_new');
         }
@@ -210,11 +230,11 @@ final class FileSearchTrial
                 throw new FileSearchCoordinationException('trial_cleanup_only');
             }
             if ($trial->signed()) {
-                $trial->state(function (array &$state) use ($cleanup): void {
+                $trial->state(function (array &$state) use ($cleanup, $trial): void {
                     if ($state['phase'] === 'revoked') {
                         throw new FileSearchCoordinationException('trial_revoked');
                     }
-                    if (count($state['used']) >= 126 || count(array_filter($state['used'], fn ($value) => $value === ($cleanup ? 'cleanup' : 'preparation'))) >= ($cleanup ? 40 : 86)) {
+                    if (count($state['used']) >= $trial->budget('total') || count(array_filter($state['used'], fn ($value) => $value === ($cleanup ? 'cleanup' : 'preparation'))) >= $trial->budget($cleanup ? 'cleanup' : 'preparation')) {
                         throw new FileSearchCoordinationException('trial_budget_or_pacing');
                     }
                 });
@@ -250,15 +270,20 @@ final class FileSearchTrial
             if ($now->gte(CarbonImmutable::parse($state['manifest']['expires_at']))) {
                 throw new FileSearchCoordinationException('trial_expired_needs_review');
             }
-            if ($this->signed() && CarbonImmutable::parse($this->manifest['issued_at'])->addSeconds(7200)->lte($now)) {
+            if (! $this->integrated() && $this->signed() && CarbonImmutable::parse($this->manifest['issued_at'])->addSeconds(7200)->lte($now)) {
                 $state['phase'] = 'cleanup_only';
             }
-            if ($preparation !== null && ($preparation->preparation_status->value === 'ready'
+            if (! $this->integrated() && $preparation !== null && ($preparation->preparation_status->value === 'ready'
                 || in_array($preparation->preparation_status->value, ['needs_review', 'failed', 'cancelled', 'paused'], true)
                 || $preparation->cleanup_status->value !== 'not_requested'
                 || $preparation->getAttribute('requested_at')->addSeconds(7200)->lte($now)
                 || count(array_filter($state['used'], fn ($value) => $value === 'preparation')) >= 86
                 || ($preparation->getAttribute('lease_token') === null && $preparation->operations()->whereNull('intent_id')->whereHas('observations', fn ($q) => $q->where('state', 'dispatched'))->count() >= 86))) {
+                $state['phase'] = 'cleanup_only';
+            }
+
+            if ($this->integrated() && $state['phase'] === 'preparation'
+                && CarbonImmutable::parse($this->manifest['issued_at'])->addSeconds($this->manifest['windows']['preparation'])->lte($now)) {
                 $state['phase'] = 'cleanup_only';
             }
 
@@ -385,10 +410,19 @@ final class FileSearchTrial
             if (! $cleanup && $state['phase'] !== 'preparation') {
                 throw new FileSearchCoordinationException('trial_cleanup_only');
             }
-            if (isset($state['used'][$intent->id]) || count($state['used']) >= 126
-                || count(array_filter($state['used'], fn ($value) => $value === ($cleanup ? 'cleanup' : 'preparation'))) >= ($cleanup ? 40 : 86)
+            if (isset($state['used'][$intent->id]) || count($state['used']) >= $this->budget('total')
+                || count(array_filter($state['used'], fn ($value) => $value === ($cleanup ? 'cleanup' : 'preparation'))) >= $this->budget($cleanup ? 'cleanup' : 'preparation')
                 || ($state['last_end'] !== null && CarbonImmutable::parse($state['last_end'])->addSeconds(20)->gt($this->now()))) {
                 throw new FileSearchCoordinationException('trial_budget_or_pacing');
+            }
+            if ($this->integrated()) {
+                $end = CarbonImmutable::parse($this->manifest['expires_at']);
+                if (! $cleanup) {
+                    $end = $end->min(CarbonImmutable::parse($this->manifest['issued_at'])->addSeconds($this->manifest['windows']['preparation']));
+                }
+                if ($this->now()->addSeconds($cleanup ? $this->manifest['profile']['limits']['request_timeout_seconds'] : self::logicalSeconds())->gt($end)) {
+                    throw new FileSearchCoordinationException('trial_phase_window');
+                }
             }
             // Durable before HTTP. A crash here never grants permission to resend this root.
             $state['used'][$intent->id] = $cleanup ? 'cleanup' : 'preparation';
@@ -412,16 +446,27 @@ final class FileSearchTrial
         }
     }
 
-    public function responseEnded(int $runId): void
+    public function responseEnded(int $runId, ?string $retryAfter = null): void
     {
         $now = $this->now();
         $this->state(function (array &$state) use ($now): void {
             $state['last_end'] = $now->format('Y-m-d\TH:i:s.u\Z');
         });
-        DB::transaction(function () use ($runId, $now): void {
+        $restriction = $now->addSeconds(20);
+        if ($this->integrated() && $retryAfter !== null) {
+            if (ctype_digit($retryAfter) && (float) $retryAfter <= 86400) {
+                $restriction = $restriction->max($now->addSeconds((int) $retryAfter));
+            } else {
+                $date = \DateTimeImmutable::createFromFormat(DATE_RFC7231, $retryAfter, new \DateTimeZone('GMT'));
+                if ($date !== false && $date->getTimestamp() <= $now->getTimestamp() + 86400) {
+                    $restriction = $restriction->max(CarbonImmutable::instance($date));
+                }
+            }
+        }
+        DB::transaction(function () use ($runId, $now, $restriction): void {
             $key = RunFileSearch::query()->findOrFail($runId)->getAttribute('provider_project_key');
             $control = FileSearchProviderControl::query()->whereKey($key)->lockForUpdate()->firstOrFail();
-            $next = $now->addSeconds(20);
+            $next = $restriction;
             $control->forceFill(['next_request_at' => $control->getAttribute('next_request_at')?->max($next) ?? $next, 'updated_at' => $now])->save();
         });
     }
@@ -433,9 +478,9 @@ final class FileSearchTrial
             if (! is_int($manifest['run_id'] ?? null)) {
                 throw new FileSearchCoordinationException('trial_binding');
             }
-            $run = AnalysisRun::query()->findOrFail($manifest['run_id']);
+            $run = AnalysisRun::query()->with(['project', 'runDocuments.document'])->findOrFail($manifest['run_id']);
             $configuration = AnalysisConfiguration::validate($run->configuration_snapshot);
-            $documents = $run->runDocuments()->orderBy('position')->get()->map(fn ($d) => $d->only(['id', 'document_id', 'position', 'size_snapshot', 'sha256_snapshot']))->all();
+            $documents = $run->runDocuments->sortBy('position')->values()->map(fn ($d) => $d->only(['id', 'document_id', 'position', 'size_snapshot', 'sha256_snapshot']))->all();
             $now = $this->now();
             $issued = CarbonImmutable::parse($manifest['issued_at']);
             $expires = CarbonImmutable::parse($manifest['expires_at']);
@@ -450,17 +495,20 @@ final class FileSearchTrial
                     }
                 }
             }
-            if (array_keys($manifest) !== ['simulation_only', 'run_id', 'project_id', 'owner_id', 'operator', 'provider_project_key', 'input_fingerprint', 'profile', 'policy', 'documents', 'issued_at', 'expires_at']
+            if ((! $this->integrated() && array_keys($manifest) !== ['simulation_only', 'run_id', 'project_id', 'owner_id', 'operator', 'provider_project_key', 'input_fingerprint', 'profile', 'policy', 'documents', 'issued_at', 'expires_at'])
                 || $manifest['simulation_only'] !== ! $this->signed() || $operator === '' || $manifest['operator'] !== $operator
                 || $manifest['project_id'] !== $run->project_id || $manifest['owner_id'] !== $run->project->user_id
                 || ! OperationalPolicy::validProjectKey($manifest['provider_project_key'])
                 || $manifest['provider_project_key'] !== config('file_search.provider_project_key')
-                || $manifest['input_fingerprint'] !== $run->input_fingerprint || count($documents) !== 5 || $manifest['documents'] !== $documents
+                || $manifest['input_fingerprint'] !== $run->input_fingerprint || (! $this->integrated() && count($documents) !== 5) || $manifest['documents'] !== $documents
                 || $manifest['profile'] !== $configuration['indexing_profile'] || $configuration !== self::configuration()
                 || $manifest['policy'] !== self::policy() || config('file_search.operational_policy') !== self::policy()
-                || $configuration['processing_enabled'] !== false || $run->status->value !== 'queued' || $run->started_at !== null
-                || $issued->gt($now) || $expires->diffInSeconds($issued, true) !== 10800.0 || $expires->lte($issued)) {
+                || $configuration['processing_enabled'] !== false || (! $this->integrated() && ($run->status->value !== 'queued' || $run->started_at !== null))
+                || $issued->gt($now) || $expires->diffInSeconds($issued, true) !== (float) ($this->integrated() ? array_sum($manifest['windows']) : 10800) || $expires->lte($issued)) {
                 throw new FileSearchCoordinationException('trial_binding');
+            }
+            if ($this->integrated()) {
+                $this->validateIntegrated($manifest);
             }
             foreach ($run->runDocuments as $selected) {
                 if ($selected->document->sha256 !== $selected->sha256_snapshot || $selected->document->size !== $selected->size_snapshot) {
@@ -478,6 +526,222 @@ final class FileSearchTrial
         } catch (Throwable) {
             throw new FileSearchCoordinationException('trial_binding');
         }
+    }
+
+    private function budget(string $kind): int
+    {
+        return $this->integrated() ? $this->manifest['budgets'][$kind]
+            : ['preparation' => 86, 'science' => 0, 'cleanup' => 40, 'total' => 126][$kind];
+    }
+
+    /** The signed contract authorizes operations, never an arbitrary client configuration.
+     * @param  array<string,mixed>  $manifest
+     */
+    private function validateIntegrated(array $manifest): void
+    {
+        $keys = ['simulation_only', 'run_id', 'project_id', 'owner_id', 'operator', 'provider_project_key', 'input_fingerprint',
+            'profile', 'policy', 'documents', 'issued_at', 'expires_at', 'version', 'scientific_profile', 'budgets', 'windows', 'operations', 'local_input'];
+        if (array_keys($manifest) !== $keys || $manifest['version'] !== 2
+            || $manifest['operations'] !== ['prepare', 'F2.4', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'cleanup']
+            || array_keys($manifest['budgets']) !== ['preparation', 'science', 'cleanup', 'total']
+            || array_keys($manifest['windows']) !== ['preparation', 'science', 'cleanup']
+            || array_keys($manifest['local_input']) !== ['bytes_per_request', 'estimated_tokens_per_request']) {
+            throw new FileSearchCoordinationException('trial_integrated_contract');
+        }
+        foreach ([$manifest['budgets'], $manifest['windows'], $manifest['local_input']] as $values) {
+            foreach ($values as $value) {
+                if (! is_int($value) || $value < 1 || $value > 15000 * 1024) {
+                    throw new FileSearchCoordinationException('trial_integrated_contract');
+                }
+            }
+        }
+        $profile = $manifest['scientific_profile'];
+        ScientificProfile::assertCompatible($profile);
+        if (! ScientificProfile::provider($profile) || $profile['authorization_ref'] !== null
+            || $profile['documents'] !== count($manifest['documents'])
+            || $profile['transport'] !== (app()->environment('testing') ? 'http_fake' : 'live')
+            || $manifest['budgets']['science'] < $profile['limits']['requests']
+            || $manifest['budgets']['preparation'] !== $manifest['policy']['max_requests_per_preparation']
+            || $manifest['budgets']['cleanup'] !== $manifest['policy']['cleanup_request_reserve']
+            || $manifest['budgets']['total'] !== array_sum(array_diff_key($manifest['budgets'], ['total' => true]))
+            || $manifest['policy']['max_requests_per_window'] !== $manifest['budgets']['preparation'] + $manifest['budgets']['cleanup']
+            || $manifest['policy']['request_window_seconds'] !== array_sum($manifest['windows'])
+            || $manifest['windows']['preparation'] !== $manifest['policy']['preparation_window_seconds']
+            || $manifest['windows']['science'] !== $profile['limits']['deadline_seconds']
+            || $manifest['windows']['cleanup'] < $manifest['budgets']['cleanup'] * (self::logicalSeconds() + 20) + 120
+            || array_sum($manifest['windows']) > 15000
+            || $manifest['local_input']['bytes_per_request'] > $profile['limits']['request_bytes']
+            || $manifest['local_input']['estimated_tokens_per_request'] > 125000
+            || $manifest['policy']['min_request_interval_seconds'] !== 20 || $manifest['policy']['max_concurrent_requests'] !== 1) {
+            throw new FileSearchCoordinationException('trial_integrated_contract');
+        }
+    }
+
+    /** Already frozen provider profile plus the exact signed envelope identity.
+     * @return array<string,mixed>
+     */
+    public function scientificProfile(): array
+    {
+        if (! $this->integrated()) {
+            throw new FileSearchCoordinationException('trial_science_not_authorized');
+        }
+        $this->identity($this->runId());
+
+        return [...$this->manifest['scientific_profile'], 'authorization_ref' => $this->authorization->hash()];
+    }
+
+    /** Identity/publication fence; no remote operation and no budget renewal.
+     * @param  array<string,mixed>  $snapshot
+     */
+    public function assertScience(array $snapshot, bool $publication = false): void
+    {
+        if (! $this->integrated()) {
+            throw new FileSearchCoordinationException('trial_science_not_authorized');
+        }
+        $runId = $this->runId();
+        $expected = [...$this->manifest['scientific_profile'], 'authorization_ref' => $this->authorization->hash()];
+        foreach (['input_fingerprint', 'provider_project_key'] as $binding) {
+            if (array_key_exists($binding, $snapshot) && $snapshot[$binding] !== $this->manifest[$binding]) {
+                throw new FileSearchCoordinationException('trial_scientific_binding');
+            }
+        }
+        unset($snapshot['input_fingerprint'], $snapshot['provider_project_key']);
+        if ($snapshot !== $expected) {
+            throw new FileSearchCoordinationException('trial_scientific_binding');
+        }
+        $phase = $this->inspect($runId);
+        if ($publication && $this->now()->gte(CarbonImmutable::parse($this->manifest['expires_at'])->subSeconds($this->manifest['windows']['cleanup']))) {
+            throw new FileSearchCoordinationException('trial_science_window');
+        }
+        if (! in_array($phase, $publication ? ['science'] : ['preparation', 'science'], true)) {
+            throw new FileSearchCoordinationException('trial_cleanup_only');
+        }
+    }
+
+    /** Verify A against the current canonical C6 associations before granting science. */
+    public function enterScience(int $runId): void
+    {
+        $this->assertScience($this->scientificProfile());
+        app(FileSearchTrialEvidence::class)->assertCutA($runId);
+        app(ScientificProcessing::class)->assertReady(RunFileSearch::query()->findOrFail($runId));
+        $this->state(function (array &$state): void {
+            if (! in_array($state['phase'], ['preparation', 'science'], true)
+                || ($state['phase'] === 'preparation' && $this->now()->gte(CarbonImmutable::parse($this->manifest['expires_at'])->subSeconds($this->manifest['windows']['cleanup'] + $this->manifest['windows']['science'])))) {
+                throw new FileSearchCoordinationException('trial_science_window');
+            }
+            $state['phase'] = 'science';
+        });
+    }
+
+    /** Durable eligibility; callers dispatch a delayed job instead of blocking a worker. */
+    public function scientificDue(int $runId): CarbonImmutable
+    {
+        $this->identity($runId);
+
+        $due = $this->state(fn (array &$state) => $state['last_end'] === null ? $this->now()
+            : $this->now()->max(CarbonImmutable::parse($state['last_end'])->addSeconds(20)));
+        $providerDue = RunFileSearch::query()->findOrFail($runId)->providerControl?->getAttribute('next_request_at');
+
+        return $providerDue === null ? $due : $due->max($providerDue);
+    }
+
+    public function scientificEligible(int $runId): bool
+    {
+        // Compare with the same authoritative clock used to compute eligibility.
+        return $this->scientificDue($runId)->lte($this->now());
+    }
+
+    /** Called after the DB sending barrier, before credentials/HTTP, under physical exclusion.
+     * @param  array<string,mixed>  $request
+     */
+    public function consumeScience(ScientificContext $claim, array $request): void
+    {
+        $this->assertScience($claim->snapshot(), publication: true);
+        app(FileSearchProviderLock::class)->assertCurrentProcess($this->manifest['provider_project_key']);
+        $processing = RunScientificProcessing::query()->findOrFail($claim->runId);
+        $stage = RunStage::query()->findOrFail($claim->stageId);
+        $hash = hash('sha256', json_encode($request, JSON_THROW_ON_ERROR));
+        if ($claim->runId !== $this->runId() || $stage->run_id !== $claim->runId || $stage->state !== 'sending'
+            || $stage->request_sha256 !== $hash || $processing->generation !== $claim->generation
+            || $processing->lease_token !== $claim->token || $processing->lease_expires_at?->lte($this->now()) !== false
+            || ! in_array($stage->stage, $this->manifest['operations'], true)
+            || (isset($request['tools']) && $request['tools'][0]['file_search_store_names'] !== [RunFileSearch::query()->findOrFail($claim->runId)->remote_store_name])) {
+            throw new FileSearchCoordinationException('trial_scientific_binding');
+        }
+        if ($this->scientificDue($claim->runId)->gt($this->now())) {
+            throw new FileSearchCoordinationException('trial_budget_or_pacing');
+        }
+        $volume = self::inputVolume($request);
+        if ($volume['local_bytes'] > $this->manifest['local_input']['bytes_per_request']
+            || $volume['estimated_local_tokens'] > $this->manifest['local_input']['estimated_tokens_per_request']) {
+            throw new FileSearchCoordinationException('trial_local_input_limit');
+        }
+        $this->assertScienceTime($processing);
+        $this->state(function (array &$state) use ($claim, $hash): void {
+            if ($state['phase'] !== 'science' || $this->now()->gte(CarbonImmutable::parse($this->manifest['expires_at']))
+                || isset($state['used']['science:'.$claim->stageId]) || count($state['used']) >= $this->budget('total')
+                || count(array_filter($state['used'], 'is_array')) >= $this->budget('science')
+                || ($state['last_end'] !== null && CarbonImmutable::parse($state['last_end'])->addSeconds(20)->gt($this->now()))) {
+                throw new FileSearchCoordinationException('trial_budget_or_pacing');
+            }
+            $state['used']['science:'.$claim->stageId] = ['request_sha256' => $hash, 'generation' => $claim->generation,
+                'lease_token' => $claim->token, 'operator' => $this->operator];
+        });
+    }
+
+    public function assertScienceTime(RunScientificProcessing $processing): void
+    {
+        $now = $this->now();
+        $end = CarbonImmutable::parse($this->manifest['expires_at'])->subSeconds($this->manifest['windows']['cleanup']);
+        if ($processing->deadline_at !== null) {
+            $end = $end->min($processing->deadline_at);
+        }
+        if ($now->addSeconds($processing->snapshot['limits']['job_seconds'])->gt($end)) {
+            throw new FileSearchCoordinationException('trial_science_window');
+        }
+    }
+
+    /** Local heuristic only. File Search context has no preflight token guarantee.
+     * @param  array<string,mixed>  $request
+     * @return array<string,mixed>
+     */
+    public static function inputVolume(array $request): array
+    {
+        $bytes = strlen(json_encode($request, JSON_THROW_ON_ERROR));
+
+        return ['local_bytes' => $bytes, 'estimated_local_tokens' => (int) ceil($bytes / 3),
+            'estimation' => 'utf8_json_bytes_divided_by_3', 'retrieved_context_tokens' => null,
+            'total_input_tokens_before_send' => null, 'tpm_guaranteed' => false];
+    }
+
+    /** Explicit stop, separate from global revocation. Physical ownership proves no local HTTP is alive. */
+    public function stopScience(int $runId): void
+    {
+        $this->identity($runId);
+        if (! $this->integrated()) {
+            $this->stopPreparation($runId);
+
+            return;
+        }
+        app(FileSearchProviderLock::class)->exclusive($this->manifest['provider_project_key'], function () use ($runId): void {
+            $this->inspect($runId);
+            app(ScientificProcessing::class)->locked($runId, function ($run, $preparation, $processing): void {
+                if ($processing !== null) {
+                    if ($processing->lease_expires_at?->gt($this->now())) {
+                        throw new FileSearchCoordinationException('trial_science_lease_alive');
+                    }
+                    if (! in_array($processing->status, ['completed', 'failed', 'cancelled', 'revoked'], true)) {
+                        app(ScientificProcessing::class)->stopLocked($run, false);
+                        if (in_array($run->status->value, ['queued', 'running', 'interrupted'], true)) {
+                            $run->transitionTo(AnalysisRunStatus::Cancelled);
+                            $run->save();
+                        }
+                    }
+                    $processing->forceFill(['lease_token' => null, 'lease_expires_at' => null])->save();
+                }
+            });
+            $this->stopPreparation($runId);
+        });
     }
 
     private function now(): CarbonImmutable

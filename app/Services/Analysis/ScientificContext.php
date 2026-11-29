@@ -7,7 +7,9 @@ use App\Models\AnalysisRun;
 use App\Models\RunScientificProcessing;
 use App\Models\RunStage;
 use App\Models\User;
+use App\Services\FileSearch\FileSearchCoordinationException;
 use App\Services\FileSearch\FileSearchProviderLock;
+use App\Services\FileSearch\FileSearchTrial;
 use App\Services\Gemini\InteractionResponse;
 use App\Services\Gemini\ScientificClient;
 use GuzzleHttp\Psr7\Response as PsrResponse;
@@ -90,6 +92,9 @@ final class ScientificContext
             throw new ScientificFailure('snapshot_integrity');
         }
         ScientificProfile::assertCompatible(ScientificProfile::forProcessing($processing));
+        if (($processing->snapshot['authorization_ref'] ?? null) !== null) {
+            app(FileSearchTrial::class)->assertScience($processing->snapshot, publication: true);
+        }
         if ($processing->status !== 'active' || $processing->revoked_at !== null || $processing->generation !== $this->generation
             || $processing->lease_token !== $this->token || $processing->lease_expires_at?->lte(now())
             || $processing->deadline_at?->lte(now()) || $run->status !== AnalysisRunStatus::Running
@@ -107,6 +112,10 @@ final class ScientificContext
         $context = self::current();
         if ($context !== null) {
             return $context->send($stage, $request);
+        }
+
+        if (app(FileSearchTrial::class)->signed()) {
+            throw new ScientificFailure('scientific_claim_required');
         }
 
         return Http::acceptJson()->connectTimeout(5)->timeout(15)->withOptions(['allow_redirects' => false])->post(ScientificProfile::ENDPOINT, $request);
@@ -214,7 +223,7 @@ final class ScientificContext
             $eligible = true;
             try {
                 $this->owned(RunScientificProcessing::query()->findOrFail($this->runId), AnalysisRun::query()->findOrFail($this->runId));
-            } catch (ScientificFailure) {
+            } catch (ScientificFailure|FileSearchCoordinationException) {
                 $eligible = false;
             }
             // Durable independently of the publication fence. At most one pre-reserved receipt.

@@ -194,3 +194,7 @@ Revisión final del diff y lista de archivos limitada al incremento, sin credenc
 Solo respuestas auténticas podrán acreditar formas efectivas de citas/URI, disponibilidad del modelo, aceptación real de schemas, latencias, cuotas, consumo, calidad de evidencia y suficiencia científica. completed seguirá siendo conformidad técnica, no aprobación científica.
 
 Incremento 1 aprobado en su dirección funcional y técnica; cierre focalizado satisfactorio y preparado para el commit local autorizado. Sin push. No comenzar el incremento 2 sin autorización.
+
+## Seguimiento autorizado: incremento 2
+
+El responsable confirma el incremento 1 aprobado y cerrado en `811b0d40012e9d53213d36ee254d030c5dc3f917`, y autoriza la implementación/validación fake del [ensayo científico integrado](ENSAYO_CIENTIFICO_GEMINI_2.md). Las propuestas anteriores 71/15/40 y 10800 s no son decisiones vigentes para el contrato integrado nuevo. Se conserva definitivamente el techo lógico de 64 MiB. Continúan prohibidos tráfico real, consulta de credenciales, permisos reales y despliegues hasta su autorización independiente.
