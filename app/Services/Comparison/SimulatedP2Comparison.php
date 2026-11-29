@@ -5,19 +5,17 @@ namespace App\Services\Comparison;
 use App\Models\AnalysisRun;
 use App\Models\User;
 use App\Services\Analysis\ScientificContext;
+use App\Services\Analysis\ScientificProfile;
 use App\Services\Analysis\ScientificResults;
 use App\Services\Evidence\SimulatedEvidenceRetrieval;
 use App\Services\Extraction\SimulatedP1Extraction;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Http;
 use LogicException;
 
 /** An in-memory simulation session, never a production orchestrator or importer. */
 final class SimulatedP2Comparison
 {
-    private const ENDPOINT = 'https://generativelanguage.googleapis.com/v1/interactions';
-
     /** @var list<array<string, mixed>>|null */
     private ?array $p1 = null;
 
@@ -95,7 +93,7 @@ final class SimulatedP2Comparison
                 'system_instruction' => $prompt['instruction'],
                 'input' => json_encode($context, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
                 'response_format' => ['type' => 'text', 'mime_type' => 'application/json', 'schema' => $prompt['schema']],
-                'generation_config' => ['max_output_tokens' => 8192, 'thinking_level' => 'low']];
+                'generation_config' => ScientificContext::generation('P2', 8192)];
             $this->assertCurrent($owner, $run);
             try {
                 $response = ScientificContext::post('P2', $request);
@@ -118,7 +116,7 @@ final class SimulatedP2Comparison
         }
         unset($finding);
 
-        return ['id' => $id, 'stage' => 'P2', 'schema_version' => 1, 'simulation_only' => true,
+        return ['id' => $id, 'stage' => 'P2', 'schema_version' => 1, ...ScientificContext::provenance(),
             'run_id' => $run->id, 'input_fingerprint' => $inputs[0]['input_fingerprint'],
             'model' => $model, 'prompt' => $prompt, 'p1_results' => $inputs, 'p1_inputs_sha256' => $inputHash,
             'request' => $request, 'request_sha256' => $request === null ? null : hash('sha256', json_encode($request, JSON_THROW_ON_ERROR)),
@@ -129,11 +127,7 @@ final class SimulatedP2Comparison
 
     private function guard(): void
     {
-        if (! app()->environment('testing') || config('file_search.allow_real') !== false
-            || config('gemini.allow_real') !== false || ! Http::preventingStrayRequests()
-            || Http::createPendingRequest()->isAllowedRequestUrl(self::ENDPOINT)) {
-            throw new LogicException('P2 requires testing, closed real transport and HTTP fakes.');
-        }
+        ScientificProfile::guard();
     }
 
     private function assertCurrent(User $owner, AnalysisRun $run): void
@@ -149,7 +143,7 @@ final class SimulatedP2Comparison
      */
     private function response(string $body, string $model, array $inputs, P2ResultValidator $validator): array
     {
-        $response = json_decode($body, true);
+        $response = ScientificContext::decode($body, $model);
         if (! is_array($response) || ! is_string($response['id'] ?? null)
             || preg_match('/\A[a-zA-Z0-9_-]{1,512}\z/', $response['id']) !== 1
             || ($response['model'] ?? null) !== $model

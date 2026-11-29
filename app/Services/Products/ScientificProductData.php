@@ -4,9 +4,12 @@ namespace App\Services\Products;
 
 use App\Enums\AnalysisRunStatus;
 use App\Models\AnalysisRun;
+use App\Models\RunScientificProcessing;
 use App\Models\RunStage;
 use App\Models\User;
 use App\Services\Analysis\ScientificFailure;
+use App\Services\Analysis\ScientificProfile;
+use App\Services\Analysis\ScientificReceipt;
 use App\Services\Analysis\ScientificResults;
 use App\Support\BibliographicMetadata;
 use Illuminate\Support\Facades\Gate;
@@ -24,14 +27,24 @@ final class ScientificProductData
         $run = $run->fresh();
         Gate::forUser($owner)->authorize('view', $run);
         $reader = app(ScientificResults::class);
+        $processing = RunScientificProcessing::query()->find($run->id);
+        $snapshot = $processing?->snapshot;
+        $provenance = $snapshot === null ? ['simulation_only' => true] : ScientificProfile::provenance($snapshot);
         $units = [];
         $packages = [];
         foreach (RunStage::query()->where('run_id', $run->id)->orderBy('position')->get() as $row) {
             $units[] = ['id' => $row->id, 'stage' => $row->stage, 'document' => $row->run_document_id,
                 'state' => $row->state, 'result_sha256' => $row->result_sha256, 'error' => $row->error_code];
+            if ($processing !== null && ScientificProfile::provider($processing->snapshot)) {
+                $receipt = app(ScientificReceipt::class)->read($processing, $row);
+                $units[array_key_last($units)]['provider'] = $receipt['provider'] ?? null;
+            }
             if ($row->state === 'completed' || (in_array($row->stage, ['P5', 'P6'], true) && in_array($row->state, ['failed', 'uncertain'], true))) {
                 $package = $reader->get($owner, $run, $row->stage, $row->run_document_id);
                 $packages[$row->stage][$row->run_document_id ?? 0] = $package;
+                if (array_key_exists('provider', $package)) {
+                    $units[array_key_last($units)]['provider'] = $package['provider'];
+                }
             }
         }
         $p2 = $packages['P2'][0] ?? null;
@@ -95,8 +108,11 @@ final class ScientificProductData
             'input_fingerprint' => $run->input_fingerprint, 'topic' => $run->topic_snapshot,
             'run_status' => $run->status->value, 'run_error' => $run->error_code,
             'availability' => $complete ? 'technically_complete' : 'partial',
-            'docx_available' => $docx, 'simulation_only' => true, 'scientifically_approved' => false,
-            'semantic_review' => 'required', 'notice' => self::NOTICE, 'reference_policy' => $bibliographies === [] ? self::REFERENCES : BibliographicMetadata::NOTICE,
+            'docx_available' => $docx, ...$provenance, 'scientifically_approved' => false,
+            'semantic_review' => 'required', 'notice' => isset($provenance['provenance'])
+                ? ($provenance['simulation_only'] ? 'Prueba del cliente Gemini con HTTP fake y respuestas sintéticas. ' : 'Procesamiento mediante Gemini real. ')
+                    .'Revisión científica pendiente. Las citas no certifican verdad científica.'
+                : self::NOTICE, 'reference_policy' => $bibliographies === [] ? self::REFERENCES : BibliographicMetadata::NOTICE,
             'units' => $units, 'extraction' => $documents,
             'findings' => $p2 === null ? null : $this->section($p2, ['id', 'status', 'error', 'findings', 'candidate_count']),
             'gaps' => $p2 === null ? null : array_values(array_filter($p2['findings'], fn ($finding) => $finding['proposal']['type'] === 'research_gap')),

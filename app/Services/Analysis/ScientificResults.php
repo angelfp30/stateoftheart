@@ -16,6 +16,11 @@ final class ScientificResults
     {
         $run = $run->fresh();
         Gate::forUser($owner)->authorize('view', $run);
+        $processing = RunScientificProcessing::query()->findOrFail($run->id);
+        if (! hash_equals($processing->fingerprint, ScientificProfile::fingerprint($processing->snapshot))) {
+            throw new ScientificFailure('snapshot_integrity');
+        }
+        $provenance = ScientificProfile::provenance($processing->snapshot);
         $row = RunStage::query()->where('run_id', $run->id)->where('stage', $stage)->where('run_document_id', $document)->firstOrFail();
         if (! ($row->state === 'completed' || (in_array($stage, ['P5', 'P6'], true) && in_array($row->state, ['failed', 'uncertain'], true)))
             || ($row->result_body !== null && ! hash_equals((string) $row->result_sha256, hash('sha256', $row->result_body)))
@@ -27,13 +32,14 @@ final class ScientificResults
             self::assertDependency($source, $dependency, $stage === 'P6');
         }
         $result = $row->result_body === null ? [
-            'id' => self::observationHash($row), 'stage' => $stage, 'simulation_only' => true, 'run_id' => $run->id,
+            'id' => self::observationHash($row), 'stage' => $stage, ...$provenance, 'run_id' => $run->id,
             'model' => RunScientificProcessing::query()->findOrFail($run->id)->snapshot['model'],
             'technical_valid' => false, 'error' => $row->error_code, 'observation_only' => true,
             ...($stage === 'P5' ? ['usage_matches' => []] : ['claims' => [], 'coverage' => []]),
             'status' => $row->state, 'semantic_review' => 'required', 'scientifically_approved' => false,
         ] : json_decode($row->result_body, true, 512, JSON_THROW_ON_ERROR);
-        if (($result['run_id'] ?? null) !== $run->id || ($result['simulation_only'] ?? null) !== true) {
+        if (($result['run_id'] ?? null) !== $run->id || ($result['simulation_only'] ?? null) !== $provenance['simulation_only']
+            || (ScientificProfile::provider($processing->snapshot) && array_intersect_key($result, $provenance) != $provenance)) {
             throw new ScientificFailure('result_identity');
         }
         if ($stage === 'P1') {
@@ -69,6 +75,10 @@ final class ScientificResults
         }
         $result['request'] = $row->request_body === null ? null : json_decode($row->request_body, true, 512, JSON_THROW_ON_ERROR);
         $result['response_body'] = $response;
+        if (ScientificProfile::provider($processing->snapshot) && $row->result_body === null) {
+            $receipt = app(ScientificReceipt::class)->read($processing, $row);
+            $result['provider'] = $receipt['provider'] ?? null;
+        }
 
         return $result;
     }

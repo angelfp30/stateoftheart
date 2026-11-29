@@ -284,10 +284,10 @@ const referenceLabels = computed(() => {
             <p
                 class="rounded-lg border bg-muted/40 p-4 text-sm leading-relaxed"
             >
-                Resultados de simulación. La conformidad técnica no acredita
-                validez científica. Las citas no certifican verdad científica;
-                la revisión científica permanece pendiente. Gemini real está
-                deshabilitado.
+                {{
+                    results?.notice ??
+                    'La conformidad técnica no acredita validez científica. La revisión científica permanece pendiente. Gemini real está deshabilitado.'
+                }}
             </p>
             <InputError
                 v-if="resultError"

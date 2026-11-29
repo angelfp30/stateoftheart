@@ -6,26 +6,19 @@ use App\Models\AnalysisRun;
 use App\Models\RunDocument;
 use App\Models\User;
 use App\Services\Analysis\ScientificContext;
+use App\Services\Analysis\ScientificProfile;
 use App\Services\Analysis\ScientificResults;
 use App\Services\Evidence\SimulatedEvidenceRetrieval;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Http;
-use LogicException;
 
 /** Per-article P1 simulation. Never starts the production analysis state machine. */
 final class SimulatedP1Extraction
 {
-    private const ENDPOINT = 'https://generativelanguage.googleapis.com/v1/interactions';
-
     /** @return array<string, mixed> Private structured result including rejected proposals. */
     public function handle(User $owner, AnalysisRun $run, int $runDocumentId, string $model): array
     {
-        if (! app()->environment('testing') || config('file_search.allow_real') !== false
-            || config('gemini.allow_real') !== false || ! Http::preventingStrayRequests()
-            || Http::createPendingRequest()->isAllowedRequestUrl(self::ENDPOINT)) {
-            throw new LogicException('P1 requires closed real transport and testing HTTP fakes.');
-        }
+        ScientificProfile::guard();
         $current = AnalysisRun::query()->findOrFail($run->id);
         Gate::forUser($owner)->authorize('view', $current);
         $selected = $current->runDocuments()->whereKey($runDocumentId)->firstOrFail();
@@ -54,7 +47,7 @@ final class SimulatedP1Extraction
                 'system_instruction' => $prompt['instruction'],
                 'input' => json_encode($context, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
                 'response_format' => ['type' => 'text', 'mime_type' => 'application/json', 'schema' => $prompt['schema']],
-                'generation_config' => ['max_output_tokens' => 8192, 'thinking_level' => 'low']];
+                'generation_config' => ScientificContext::generation('P1', 8192)];
             $retriever->assertCurrent($owner, $current, $retrieval);
             try {
                 // No tools, external sources, credentials, redirects or automatic retries in P1.
@@ -81,7 +74,7 @@ final class SimulatedP1Extraction
         }
         unset($fact);
 
-        return ['id' => $id, 'stage' => 'P1', 'schema_version' => 1, 'simulation_only' => true,
+        return ['id' => $id, 'stage' => 'P1', 'schema_version' => 1, ...ScientificContext::provenance(),
             'run_id' => $current->id, 'run_document_id' => $selected->id, 'document_id' => $selected->document_id,
             'input_fingerprint' => $current->input_fingerprint, 'original_sha256' => $selected->sha256_snapshot,
             'document_ref' => $documentRef, 'model' => $model, 'prompt' => $prompt,
@@ -102,7 +95,7 @@ final class SimulatedP1Extraction
      */
     private function response(string $body, string $model, string $documentRef, array $evidence, P1ResultValidator $validator): array
     {
-        $response = json_decode($body, true);
+        $response = ScientificContext::decode($body, $model);
         if (! is_array($response) || ! is_string($response['id'] ?? null)
             || preg_match('/\A[a-zA-Z0-9_-]{1,512}\z/', $response['id']) !== 1
             || ($response['model'] ?? null) !== $model

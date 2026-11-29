@@ -102,3 +102,18 @@ test('File Search tool call identities must match and other tools are rejected',
     $response['steps'] = [['type' => 'google_search_call', 'id' => 'unrequested']];
     expect(fn () => evidenceEvaluation([], $response))->toThrow(InvalidArgumentException::class);
 });
+
+test('official full document URIs require an exact inventoried resource and never arbitrary URL suffixes', function () {
+    $remote = 'fileSearchStores/synthetic-evidence/documents/doc-1';
+    $annotation = evidenceAnnotation();
+    unset($annotation['file_name'], $annotation['page_number']);
+    $annotation['document_uri'] = 'https://generativelanguage.googleapis.com/v1beta/'.$remote;
+    $item = evidenceEvaluation($annotation)['items'][0];
+    expect($item['status'])->toBe('attributable')->and($item['page_nullable'])->toBeNull()
+        ->and($item['comparison']['local_pages'])->toBe([3]);
+    $annotation['document_uri'] = 'https://untrusted.invalid/'.$remote;
+    expect(evidenceEvaluation($annotation)['items'][0]['status'])->toBe('unverifiable');
+    unset($annotation['document_uri']);
+    $annotation['custom_metadata'] = ['run_id' => 1, 'run_document_id' => 10, 'document_id' => 20];
+    expect(evidenceEvaluation($annotation)['items'][0]['status'])->toBe('unverifiable');
+});

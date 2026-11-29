@@ -17,14 +17,11 @@ use App\Services\Documents\DocumentFiles;
 use App\Services\FileSearch\ResourceNames;
 use App\Services\FileSearch\VerificationCheckpoint;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Http;
 use LogicException;
 
 /** Explicit simulation seam. No production transport, run transition or P1 execution. */
 final class SimulatedEvidenceRetrieval
 {
-    private const ENDPOINT = 'https://generativelanguage.googleapis.com/v1/interactions';
-
     /** @return array<string, mixed> Private reusable observation, never automatically serialized to UI. */
     public function handle(User $owner, AnalysisRun $run, string $question, string $model): array
     {
@@ -38,7 +35,7 @@ final class SimulatedEvidenceRetrieval
         $request = ['model' => $model, 'store' => false, 'background' => false, 'input' => $question,
             'system_instruction' => ScientificContext::prompt('F2.4', ['instruction' => ScientificProfile::RETRIEVAL_INSTRUCTION])['instruction'],
             'tools' => [['type' => 'file_search', 'file_search_store_names' => [$preparation->remote_store_name], 'top_k' => 5]],
-            'generation_config' => ['max_output_tokens' => 2048, 'thinking_level' => 'low']];
+            'generation_config' => ScientificContext::generation('F2.4', 2048)];
         // Intentionally no configured credential and no authorization of GeminiClient/FileSearchGateway.
         $response = ScientificContext::post('F2.4', $request);
         if (! $response->successful() || strlen($response->body()) > 2 * 1024 * 1024
@@ -53,7 +50,11 @@ final class SimulatedEvidenceRetrieval
         if ($binding !== $this->binding($afterRun, $afterPreparation, $afterDocuments)) {
             throw new LogicException('Retrieval inputs changed during simulation.');
         }
-        $result = (new RetrievedEvidence)->evaluate($response->json(), $documents, $preparation->remote_store_name, $model);
+        $payload = ScientificContext::decode($response->body(), $model, retrieval: true);
+        if ($payload === null) {
+            throw new ScientificFailure('invalid_retrieval_response');
+        }
+        $result = (new RetrievedEvidence)->evaluate($payload, $documents, $preparation->remote_store_name, $model);
 
         $observationId = hash('sha256', $binding.json_encode($request, JSON_THROW_ON_ERROR).$response->body());
         foreach ($result['items'] as $index => &$item) {
@@ -61,7 +62,7 @@ final class SimulatedEvidenceRetrieval
         }
         unset($item);
 
-        return ['id' => $observationId, 'simulation_only' => true, 'run_id' => $current->id, 'input_fingerprint' => $current->input_fingerprint,
+        return ['id' => $observationId, ...ScientificContext::provenance(), 'run_id' => $current->id, 'input_fingerprint' => $current->input_fingerprint,
             'binding_sha256' => $binding, 'model' => $model, 'request' => $request,
             'request_sha256' => hash('sha256', json_encode($request, JSON_THROW_ON_ERROR)),
             'response_sha256' => hash('sha256', $response->body()),
@@ -91,11 +92,7 @@ final class SimulatedEvidenceRetrieval
 
     private function guard(): void
     {
-        if (! app()->environment('testing') || config('file_search.allow_real') !== false
-            || config('gemini.allow_real') !== false || ! Http::preventingStrayRequests()
-            || Http::createPendingRequest()->isAllowedRequestUrl(self::ENDPOINT)) {
-            throw new LogicException('Evidence retrieval requires testing, closed real transport and HTTP fakes.');
-        }
+        ScientificProfile::guard();
     }
 
     /** @return array{AnalysisRun, RunFileSearch, array<string, array{run_id: int, run_document_id: int, document_id: int, name: string, sha256: string, bytes: string}>} */

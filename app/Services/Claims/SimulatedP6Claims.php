@@ -5,18 +5,16 @@ namespace App\Services\Claims;
 use App\Models\AnalysisRun;
 use App\Models\User;
 use App\Services\Analysis\ScientificContext;
+use App\Services\Analysis\ScientificProfile;
 use App\Services\Analysis\ScientificResults;
 use App\Services\Utilization\SimulatedP5Utilization;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Http;
 use LogicException;
 
 /** Explicit fake-only session. Retains P1-P5 and the same final P4 blocks for future traceability reports. */
 final class SimulatedP6Claims
 {
-    private const ENDPOINT = 'https://generativelanguage.googleapis.com/v1/interactions';
-
     /** @var array<string, mixed>|null */
     private ?array $p5 = null;
 
@@ -78,7 +76,7 @@ final class SimulatedP6Claims
                 'system_instruction' => $prompt['instruction'],
                 'input' => json_encode($context, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
                 'response_format' => ['type' => 'text', 'mime_type' => 'application/json', 'schema' => $prompt['schema']],
-                'generation_config' => ['max_output_tokens' => 16384, 'thinking_level' => 'low']];
+                'generation_config' => ScientificContext::generation('P6', 16384)];
             $this->prepare($owner, $run, $model);
             try {
                 $response = ScientificContext::post('P6', $request);
@@ -99,7 +97,7 @@ final class SimulatedP6Claims
                 'origin' => 'gemini_p6_simulated', ...$claim];
         }
         unset($claim);
-        $this->result = ['id' => $id, 'stage' => 'P6', 'schema_version' => 1, 'simulation_only' => true,
+        $this->result = ['id' => $id, 'stage' => 'P6', 'schema_version' => 1, ...ScientificContext::provenance(),
             'run_id' => $run->id, 'model' => $model, 'p5_result' => $p5, 'p1_p2_p3_p4_p5_inputs_sha256' => $inputHash,
             'blocks_sha256' => $p5['blocks_sha256'], 'claim_scope' => $scope, 'prompt' => $prompt,
             'request' => $request, 'request_sha256' => $request === null ? null : hash('sha256', json_encode($request, JSON_THROW_ON_ERROR)),
@@ -112,11 +110,7 @@ final class SimulatedP6Claims
 
     private function guard(): void
     {
-        if (! app()->environment('testing') || config('file_search.allow_real') !== false
-            || config('gemini.allow_real') !== false || ! Http::preventingStrayRequests()
-            || Http::createPendingRequest()->isAllowedRequestUrl(self::ENDPOINT)) {
-            throw new LogicException('P6 requires testing, closed real transport and HTTP fakes.');
-        }
+        ScientificProfile::guard();
     }
 
     /** @param array<string, mixed> $scope
@@ -124,7 +118,7 @@ final class SimulatedP6Claims
      */
     private function response(string $body, string $model, array $scope, P6ResultValidator $validator): array
     {
-        $response = json_decode($body, true);
+        $response = ScientificContext::decode($body, $model);
         if (! is_array($response) || ! is_string($response['id'] ?? null)
             || preg_match('/\A[a-zA-Z0-9_-]{1,512}\z/', $response['id']) !== 1
             || ($response['model'] ?? null) !== $model

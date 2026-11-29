@@ -51,17 +51,23 @@ final class ScientificProcessing
         });
     }
 
-    public function request(User $owner, AnalysisRun $run, string $model): RunScientificProcessing
+    /** @param array<string,mixed>|null $profile */
+    public function request(User $owner, AnalysisRun $run, string $model, ?array $profile = null): RunScientificProcessing
     {
-        ScientificProfile::guard();
+        ScientificProfile::guard($profile);
         $this->independent();
         $run = $run->fresh();
         Gate::forUser($owner)->authorize('transition', $run);
         LocalPreparationWork::configuration($run);
-        if ((int) config('queue.connections.database.retry_after') <= 75) {
+        $snapshot = $profile ?? ScientificProfile::snapshot($model, $run->runDocuments()->count());
+        ScientificProfile::assertCompatible($snapshot);
+        if ($snapshot['model'] !== $model || $snapshot['documents'] !== $run->runDocuments()->count()) {
+            throw new ScientificFailure('admission_conflict');
+        }
+        if ((int) config('queue.connections.database.retry_after') <= $snapshot['limits']['lease_seconds']
+            || (ScientificProfile::provider($snapshot) && (int) config('queue.connections.database.retry_after') < $snapshot['limits']['retry_after_seconds'])) {
             throw new ScientificFailure('unsafe_queue_timing');
         }
-        $snapshot = ScientificProfile::snapshot($model, $run->runDocuments()->count());
         $snapshot['input_fingerprint'] = $run->input_fingerprint;
         $snapshot['provider_project_key'] = $run->fileSearch?->getAttribute('provider_project_key');
         $fingerprint = ScientificProfile::fingerprint($snapshot);
@@ -91,7 +97,9 @@ final class ScientificProcessing
                             $this->freezeContinuationLocked($current, $preparation, $existing);
                         }
                         ScientificProfile::assertCompatible(ScientificProfile::forProcessing($existing));
-                        if ($existing->snapshot['model'] !== $snapshot['model']
+                        if ((($existing->snapshot['version'] ?? 1) !== ($snapshot['version'] ?? 1))
+                            || (ScientificProfile::provider($snapshot) && ! hash_equals($existing->fingerprint, $fingerprint))
+                            || $existing->snapshot['model'] !== $snapshot['model']
                             || ! hash_equals($existing->fingerprint, ScientificProfile::fingerprint($existing->snapshot))) {
                             throw new ScientificFailure('admission_conflict');
                         }
@@ -152,12 +160,13 @@ final class ScientificProcessing
 
     public function advance(int $runId, int $generation): void
     {
-        ScientificProfile::guard();
         $this->independent();
         $reference = RunScientificProcessing::query()->find($runId);
         if ($reference === null) {
             return;
         }
+        ScientificProfile::guard($reference->snapshot);
+        $this->assertProviderQueue($reference->snapshot);
         // This physical lock stays held across HTTP: lease expiry alone never proves process death.
         app(FileSearchProviderLock::class)->exclusive((string) $reference->snapshot['provider_project_key'], function () use ($runId, $generation): void {
             $candidate = AnalysisRun::query()->findOrFail($runId);
@@ -275,6 +284,8 @@ final class ScientificProcessing
         $count = 0;
         foreach ($ids as $runId) {
             $row = RunScientificProcessing::query()->whereKey($runId)->firstOrFail();
+            ScientificProfile::guard($row->snapshot);
+            $this->assertProviderQueue($row->snapshot);
             try {
                 $count += (int) app(FileSearchProviderLock::class)->exclusive((string) $row->snapshot['provider_project_key'], function () use ($runId) {
                     return $this->locked($runId, function ($run, $preparation, $processing) {
@@ -296,6 +307,19 @@ final class ScientificProcessing
                             $this->continueTailLocked($run, $preparation, $processing, dispatch: false);
                         }
                         $stage = $this->nextStage($run->id);
+                        if ($stage?->state === 'sending' && ScientificProfile::provider($processing->snapshot)) {
+                            $receipt = app(ScientificReceipt::class)->read($processing, $stage);
+                            if ($receipt !== null && $receipt['publication_eligible'] === true && $receipt['generation'] === $processing->generation) {
+                                $extra = strlen($receipt['body_base64']);
+                                if ($processing->persisted_bytes + $extra > $processing->snapshot['limits']['persisted_bytes']) {
+                                    throw new ScientificFailure('scientific_byte_budget');
+                                }
+                                $stage->forceFill(['state' => 'response_recorded', 'response_body' => $receipt['body_base64'],
+                                    'response_sha256' => $receipt['response_sha256'], 'http_status' => $receipt['http_status'],
+                                    'persisted_bytes' => $stage->persisted_bytes + $extra])->save();
+                                $processing->forceFill(['persisted_bytes' => $processing->persisted_bytes + $extra])->save();
+                            }
+                        }
                         if ($stage?->state === 'sending') {
                             $stage->forceFill(['state' => 'uncertain', 'error_code' => 'transport_outcome_unknown'])->save();
                             if ($stage->stage === 'P5') {
@@ -500,6 +524,15 @@ final class ScientificProcessing
             throw new ScientificFailure('documentary_state_changed');
         }
         VerificationCheckpoint::assertEvidence($preparation, complete: true);
+    }
+
+    /** @param array<string,mixed> $snapshot */
+    private function assertProviderQueue(array $snapshot): void
+    {
+        if (ScientificProfile::provider($snapshot)
+            && (int) config('queue.connections.database.retry_after') < $snapshot['limits']['retry_after_seconds']) {
+            throw new ScientificFailure('unsafe_queue_timing');
+        }
     }
 
     public function independent(): void

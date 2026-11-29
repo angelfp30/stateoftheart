@@ -8,6 +8,8 @@ use App\Models\RunScientificProcessing;
 use App\Models\RunStage;
 use App\Models\User;
 use App\Services\FileSearch\FileSearchProviderLock;
+use App\Services\Gemini\InteractionResponse;
+use App\Services\Gemini\ScientificClient;
 use GuzzleHttp\Psr7\Response as PsrResponse;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\DB;
@@ -36,6 +38,37 @@ final class ScientificContext
     public static function prompt(string $stage, array $default): array
     {
         return self::current()?->snapshot()['prompts'][$stage] ?? $default;
+    }
+
+    /** @return array<string,mixed> */
+    public static function provenance(): array
+    {
+        return self::current() === null ? ['simulation_only' => true] : ScientificProfile::provenance(self::current()->snapshot());
+    }
+
+    /** @return array<string,mixed> */
+    public static function generation(string $stage, int $legacyTokens): array
+    {
+        $snapshot = self::current()?->snapshot();
+
+        return $snapshot !== null && ScientificProfile::provider($snapshot)
+            ? [...$snapshot['generation'], 'max_output_tokens' => $snapshot['max_output_tokens'][$stage]]
+            : ['max_output_tokens' => $legacyTokens, 'thinking_level' => 'low'];
+    }
+
+    /** @return array<string,mixed>|null */
+    public static function decode(string $body, string $model, bool $retrieval = false): ?array
+    {
+        $snapshot = self::current()?->snapshot();
+        if ($snapshot !== null && ScientificProfile::provider($snapshot)) {
+            $response = InteractionResponse::decode($body, $snapshot['accepted_response_models'], $retrieval);
+
+            // The requested identity remains frozen; the original returned model is in the receipt.
+            return $response === null ? null : [...$response, 'model' => $model];
+        }
+        $response = json_decode($body, true);
+
+        return is_array($response) ? $response : null;
     }
 
     public function assertBound(User $owner, AnalysisRun $run): void
@@ -145,21 +178,28 @@ final class ScientificContext
             $row = RunStage::query()->whereKey($this->stageId)->lockForUpdate()->firstOrFail();
             $limits = $processing->snapshot['limits'];
             $tokens = $request['generation_config']['max_output_tokens'];
+            $receiptReserve = ScientificProfile::provider($processing->snapshot) ? ScientificReceipt::reservation($processing->snapshot) : 0;
+            if ($processing->persisted_bytes + $receiptReserve + (int) ceil($limits['response_bytes'] / 3) * 4 > $limits['persisted_bytes']) {
+                throw new ScientificFailure('scientific_byte_budget');
+            }
             if ($row->state !== 'prepared' || $processing->requests_reserved + 1 > $limits['requests']
                 || $processing->output_tokens_reserved + $tokens > $limits['output_tokens']) {
                 throw new ScientificFailure('scientific_request_budget');
             }
             $row->forceFill(['state' => 'sending', 'sending_at' => now()])->save();
             $processing->forceFill(['requests_reserved' => $processing->requests_reserved + 1,
-                'output_tokens_reserved' => $processing->output_tokens_reserved + $tokens])->save();
+                'output_tokens_reserved' => $processing->output_tokens_reserved + $tokens,
+                'persisted_bytes' => $processing->persisted_bytes + $receiptReserve])->save();
         });
         // No database transaction or row lock survives this boundary.
         if (DB::transactionLevel() !== 0) {
             throw new ScientificFailure('http_transaction_forbidden');
         }
         $limits = $this->snapshot()['limits'];
-        $response = Http::acceptJson()->connectTimeout($limits['connect_seconds'])->timeout($limits['http_seconds'])
-            ->withOptions(['allow_redirects' => false])->post(ScientificProfile::ENDPOINT, $request);
+        $response = ScientificProfile::provider($this->snapshot())
+            ? app(ScientificClient::class)->post($request, $this->snapshot())
+            : Http::acceptJson()->connectTimeout($limits['connect_seconds'])->timeout($limits['http_seconds'])
+                ->withOptions(['allow_redirects' => false])->post(ScientificProfile::ENDPOINT, $request);
         $raw = $response->body();
         $error = null;
         if (strlen($raw) > $limits['response_bytes']) {
@@ -169,6 +209,16 @@ final class ScientificContext
             ScientificProfile::safe($raw);
         } catch (ScientificFailure) {
             $error = 'sensitive_payload_rejected';
+        }
+        if ($error === null && ScientificProfile::provider($this->snapshot())) {
+            $eligible = true;
+            try {
+                $this->owned(RunScientificProcessing::query()->findOrFail($this->runId), AnalysisRun::query()->findOrFail($this->runId));
+            } catch (ScientificFailure) {
+                $eligible = false;
+            }
+            // Durable independently of the publication fence. At most one pre-reserved receipt.
+            app(ScientificReceipt::class)->record($this, $response, $eligible);
         }
         app(ScientificProcessing::class)->locked($this->runId, function ($run, $preparation, $processing) use ($raw, $response, $error): void {
             if ($processing === null) {
@@ -200,6 +250,16 @@ final class ScientificContext
     /** @param array<string,mixed> $result */
     public function complete(array $result): void
     {
+        $snapshot = $this->snapshot();
+        if (ScientificProfile::provider($snapshot)) {
+            $processing = RunScientificProcessing::query()->findOrFail($this->runId);
+            $row = RunStage::query()->findOrFail($this->stageId);
+            $receipt = app(ScientificReceipt::class)->read($processing, $row);
+            $result = [...$result, ...ScientificProfile::provenance($snapshot), 'provider' => $receipt['provider'] ?? null];
+            if (isset($result['origin'])) {
+                $result['origin'] = 'gemini_'.strtolower($row->stage).'_'.$snapshot['transport'];
+            }
+        }
         unset($result['retrieval'],$result['p1_results'],$result['p2_result'],$result['p3_result'],$result['p4_result'],$result['p5_result'],$result['request'],$result['response_body']);
         $body = json_encode($result, JSON_THROW_ON_ERROR);
         ScientificProfile::safe($body);

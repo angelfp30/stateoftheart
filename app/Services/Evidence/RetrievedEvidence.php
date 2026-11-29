@@ -115,6 +115,10 @@ final class RetrievedEvidence
         $item['locator'] = ['start_index_bytes' => $start, 'end_index_bytes' => $end];
         $file = $annotation['file_name'] ?? null;
         $uri = $annotation['document_uri'] ?? null;
+        if (is_string($uri) && str_starts_with($uri, 'https://generativelanguage.googleapis.com/v1beta/')) {
+            $candidate = substr($uri, strlen('https://generativelanguage.googleapis.com/v1beta/'));
+            $uri = array_key_exists($candidate, $documents) ? $candidate : $uri;
+        }
         $matches = [];
         foreach ($documents as $remote => $document) {
             // Exact provider resource required. Display names alone never establish identity.

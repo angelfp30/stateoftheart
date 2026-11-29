@@ -1,43 +1,53 @@
 # Estado operativo de Stateoftheart
 
-Actualizado: 28 de noviembre de 2026. [Fotografía anterior al refinamiento](ESTADO_ANTES_REFINAMIENTO_UI_2026_11_28.md).
+Actualizado: 29 de noviembre de 2026. [Estado anterior al cliente científico](ESTADO_ANTES_CLIENTE_GEMINI_2026_11_28.md).
 
-## Incremento aprobado y confirmado localmente
+## Base aprobada
 
-- Base Git: e95d3921c112a93acb7618f2d5df281ec3941b6c. UI/UX e interfaz científica MVP implementadas; refinamiento focalizado solicitado tras revisión, sin otro rediseño.
-- Nombre visible **State of the Art**; identificadores técnicos y SVG existentes conservados. Navegación Inicio, Proyectos. Autenticación y configuración en español; inicio redirige según sesión, sin landing predeterminada.
-- Claro, oscuro y sistema con persistencia y mecanismo originales. Azul discreto mediante primary/ring; barra de progreso con tokens de ambos temas. Sin segundo sistema de temas.
-- Inicio conserva resumen privado de proyectos, documentos y ejecuciones, con accesos y actividad. Listado y creación contextualizados. Microajuste final: resumen en una columna por debajo de 360 px, dos desde 360 px y tres desde 640 px; diez comprobaciones visuales claro/oscuro sin overflow.
-- Detalle compacto con acciones arriba y pestañas **Resumen, Documentos y Análisis**. Paneles siempre montados mediante v-show: conservan archivos, carga activa, errores/pendientes/inciertos, metadatos sin guardar, corpus y clave de idempotencia al cambiar pestaña.
-- Navegación accesible con roles/relaciones aria, foco y teclas izquierda/derecha/Home/End. Eliminar proyecto/documento menos prominente; confirmaciones, restricciones y permisos íntegros.
-- Cola retira solo confirmaciones correlacionadas válidas y conserva los demás archivos. Recargar o abandonar la página sigue descartando File y entradas locales sin guardar; cambiar pestaña no lo hace.
-- Contraseña: mínimo 8, mayúscula, minúscula y número; sin símbolo obligatorio. No modificada en el refinamiento.
-- **PDF: 10 MiB efectivos por archivo**, 50 archivos, 250 MiB por proyecto. Los 25 MiB de capturas anteriores eran una prop sintética; no se cambió ningún límite real. Nuevas capturas usan configuración efectiva.
-- [Documento del incremento y refinamiento](UI_UX_INTERFAZ_CIENTIFICA_MVP.md): archivos, comandos, garantías, evidencia y revisión manual.
+- HEAD base del incremento: 4221d8ea921d043cfebe4364a9a339a303cd98e6, rama main. Árbol inicialmente limpio.
+- MVP funcional, interfaz científica, bibliografía mínima y refinamiento UI/UX aprobados por el responsable.
+- El responsable confirma CI exitoso después de corregir ExampleTest. Es evidencia comunicada del incremento anterior, no del cliente nuevo.
+- Se mantienen síntesis comparativa por ejes, separación P1–P6, snapshots bibliográficos y productos privados.
 
-## Interfaz científica
+## Incremento 1 aprobado, cierre focalizado satisfactorio
 
-- Inicio, progreso, resultados y descargas autenticados, binding anidado y permisos por propietario. Sin rutas nuevas para pestañas.
-- Reutiliza CreateAnalysisRun, RequestFileSearchPreparation, RequestScientificProcessing, AnalysisPresentation, ScientificResults, ScientificProductData y ScientificProducts; sin máquina de estados paralela ni cambios P1–P6.
-- Admisión exige tema y cinco PDF elegibles; borradores con 0–4 PDF permitidos. Idempotencia y recuperación mediante los contratos existentes.
-- Progreso de estados persistidos/unidades confirmadas, sin tiempos inventados. Polling, recarga y consulta manual solo leen: no generan productos, no despachan ciencia ni HTTP.
-- Descarga autorizada genera el paquete con los servicios existentes solo si falta una generación para la fuente verificada. Misma fuente reutiliza manifiesto y verifica integridad; una fuente modificada puede generar otro paquete en la siguiente descarga. HTML/JSON parciales; DOCX solo con P4 técnicamente válido.
-- Resultados con títulos orientados al investigador; P1–P6 secundarios, tablas compactas, fragmentos y referencias desplegables. Conserva avisos, diagnósticos, incertidumbres y revisión pendiente; conformidad técnica no acredita validez científica.
-- **Gemini real permanece deshabilitado**. Inicio operativo no disponible en desarrollo/producción. Simulación exclusivamente testing con guardas y HTTP fake; sin permisos ni ejecuciones reales.
+- [Cliente científico Gemini](CLIENTE_CIENTIFICO_GEMINI_1.md): perfil proveedor v2, cliente Interactions v1, envolturas, consumo, recibos, procedencia y compatibilidad de lectores/productos.
+- Candidato: gemini-3.5-flash-lite; low, thinking_summaries=none, store=false, background=false. Modelo/configuración archivados; sin fallback, selector UI ni reparto entre modelos.
+- Cuotas gratuitas comunicadas para el proyecto: Flash-Lite 15 RPM / 250000 TPM / 500 RPD; Hydrogen 5 / 250000 / 20. No son constantes universales ni autorización. Hydrogen queda como alternativa futura.
+- Reutiliza coordinadores, servicios, prompts, schemas, validadores y productos existentes; no añade otra ciencia o máquina de estados.
+- Perfil histórico intacto. Las pruebas del cliente nuevo son provider_contract_http_fake y simulation_only=true; no representan respuestas auténticas.
+- Perfil real representable, pero scientific_authorization_required lo bloquea antes de leer credenciales. Autoridad científica, entrada real y transición C6 → ciencia pertenecen al incremento 2.
+- Respuestas y recibos privados conservados antes de publicación; un recibo tardío no reabre unidades ni permite publicación obsoleta o HTTP adicional.
+- Cinco: 15 llamadas / 124928 tokens generados reservados; siete: 19 / 145408. Petición/respuesta 2 MiB, entradas 16 MiB, persistencia lógica 64 MiB; reservas de recibos incluidas.
+- Configuración temporal propuesta: conexión 10, HTTP 120, job 150, lease 180, retry_after 210 y plazo 3600 segundos. Validación del orden y archivo por ejecución; sin cambio global de colas o tiempos documentales.
+- Procedencia y aviso de productos correctos; mínima corrección de la advertencia existente en pantalla, sin funcionalidad UI nueva.
 
-## Validación y evidencia
+## Validación
 
-- CI comunicado por el responsable tras el commit 94981a4: 1667 aprobadas, una fallida y una omitida, 19128 aserciones. Fallo aislado: ExampleTest aún esperaba 200 en home. Se elimina por redundancia con DashboardTest, que verifica ambas redirecciones vigentes; comprobación local focalizada: 3/3 y 22 aserciones. Sin cambios productivos. WARN de BibliographyLegacyTest por baseline privado v1 ausente: limitación aceptada, sin modificaciones.
+- Cliente/perfil/atribución: **87/87, 293 aserciones**.
+- Integración principal: **14/14, 136 aserciones**; cortes/cola: **4/4, 48**, con un recorrido repetido. **19 casos nuevos distintos**, incluido el cierre de siete acreditados incrementalmente.
+- Job nativo: **1/1, 4 aserciones**; 60 s histórico y 150 s solo con perfil proveedor validado.
+- Verificación final del cliente y recibos con metadatos completos: **6/6, 91 aserciones**, repetición dirigida.
+- Regresión histórica por impacto: **30/30, 517 aserciones**; incluye productos de cinco/siete, recuperación y bibliografía.
+- PHPStan: cero errores. Pint aprobado. Frontend afectado: **7/7**; TypeScript y lint focalizado aprobados.
+- Cinco técnicos: 43233988 bytes contabilizados = 1045168 canónicos + 42188820 de reservas preventivas. No equivalen a ocupación física.
+- Cierre de siete hasta P6 y productos: **1/1, 35 aserciones**; 19 llamadas, 145408 tokens reservados, 54793736 bytes contabilizados = 1354564 canónicos + 53439172 reservados. Margen: 12315128 bytes; techo intacto de 64 MiB.
+- Recibos efectivos de siete: 163950 bytes lógicos / 295076 cifrados, ya cubiertos por reserva; cero tardíos en ese recorrido. Sin doble cargo accidental. Capacidad con artículos reales, consumo y costo auténticos pendientes.
+- Logs privados: storage/app/private/scientific-client-*. Medición y resumen: storage/app/private/scientific-client-validation/.
+- Markdown/Vue, enlaces y diff comprobados al cierre. Sin suite general ni evidencia real/Linux nueva.
 
-- Base anterior reutilizada: 155 casos PHP / 1127 aserciones; no se repitieron. Refinamiento: una nueva regresión PHP, **1/1 y 37 aserciones**, sobre GET de estado y reutilización de generaciones.
-- Frontend afectado: **53/53**, incluidos cambio de pestaña durante carga, pendientes/inciertos, metadatos sin guardar, corpus/UUID, accesibilidad, parciales y referencias. TypeScript, lint type-aware/deny-warnings y build aprobados.
-- PHPStan del proveedor afectado: cero errores; Pint de proveedor y prueba focalizada aprobado. Formato frontend/Markdown, enlaces y git diff --check aprobados; comandos y alcance documentados en el informe.
-- Evidencia base: storage/app/private/ui-mvp-validation/. Evidencia refinada: storage/app/private/ui-refinement-validation/. 18 capturas refinadas (ambos temas y dos móviles), con frontend real/props sintéticas y Chrome existente; conserva File, metadatos y corpus al alternar pestañas. Sin desbordamiento móvil ni excepciones JS. No acredita operación real del proveedor ni Linux.
-- Los tres bloqueos Linux conocidos siguen fuera de alcance. Evaluación científica y experimental externa.
+## Operación y pendientes
 
-## Despliegue y pendientes
+- **Sin tráfico real, credenciales consultadas, permisos emitidos ni autoridades aprovisionadas.**
+- Nueva migración acotada de rsp_valid, aplicada solo en stateoftheart_testing por pruebas. Sin backfill, conversión histórica ni rollback destructivo. Desarrollo/AWS sin migrar.
+- Sin dependencias, extensiones, tablas, infraestructura, workflows o despliegues nuevos.
+- Las conexiones documentales conservan su perfil. El incremento 2 debe resolver la conexión científica acotada con retry_after compatible; la documental firmada actual usa 120 s.
+- Pendientes de aprobación definitiva: cuotas/costo, tokens de entrada, presupuesto compartido, vigencia y margen de limpieza. 71 documentales / 15 científicas / 40 limpieza es solo hipótesis.
+- Primer ensayo integrado previsto con el corpus aprobado de cinco PDF; expectativas privadas solo para contraste posterior.
+- Linux obligatorio antes de tráfico: failure-db-lock, query-db-lock y http-timeout-descendants siguen pendientes en la rama AWS. No investigados ni resueltos aquí.
+- Windows/HTTP fake no acreditan proveedor, calidad científica o terminación Linux.
+- Dirección funcional/técnica aprobada; cierre focalizado satisfactorio y commit local autorizado. Sin push. Incremento 2 requiere autorización nueva.
 
-- Responsable aprobó definitivamente el incremento completo y autorizó staging y commit local. Cierre local documentado en el informe; sin push ni despliegue. No comenzar otro incremento sin autorización.
-- Sin dependencias, tablas, migraciones, workers, variables, infraestructura ni cambios a bibliografía/productos. Publicar código y generar frontend por el procedimiento vigente cuando se autorice.
-- Sigue pendiente aplicar la migración bibliográfica anterior donde aún falte; sin backfill ni conversión automática. Inicio y proveedor reales requieren autorización operativa independiente.
-- [Estado previo a UI](ESTADO_ANTES_UI_MVP_2026_11_28.md), [bibliografía mínima](BIBLIOGRAFIA_MINIMA_MVP.md), [productos](DOCX_REPORTES_MVP.md), [integración científica](INTEGRACION_CIENTIFICA_2.md) y [despliegue frontend](DESPLIEGUE_FRONTEND_AWS.md).
+## Referencias vigentes
+
+[Integración P1–P6](INTEGRACION_CIENTIFICA_2.md), [productos](DOCX_REPORTES_MVP.md), [bibliografía](BIBLIOGRAFIA_MINIMA_MVP.md), [UI/UX](UI_UX_INTERFAZ_CIENTIFICA_MVP.md), [contrato documental y Linux](F2_3.md).

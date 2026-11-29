@@ -5,19 +5,17 @@ namespace App\Services\Writing;
 use App\Models\AnalysisRun;
 use App\Models\User;
 use App\Services\Analysis\ScientificContext;
+use App\Services\Analysis\ScientificProfile;
 use App\Services\Analysis\ScientificResults;
 use App\Services\Evidence\SimulatedEvidenceRetrieval;
 use App\Services\Selection\SimulatedP3Selection;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Http;
 use LogicException;
 
 /** Explicit simulated writing session; never starts production analysis or exports DOCX. */
 final class SimulatedP4Writing
 {
-    private const ENDPOINT = 'https://generativelanguage.googleapis.com/v1/interactions';
-
     /** @var array<string, mixed>|null */
     private ?array $p3 = null;
 
@@ -76,7 +74,7 @@ final class SimulatedP4Writing
                 'system_instruction' => $prompt['instruction'],
                 'input' => json_encode($context, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
                 'response_format' => ['type' => 'text', 'mime_type' => 'application/json', 'schema' => $prompt['schema']],
-                'generation_config' => ['max_output_tokens' => 16384, 'thinking_level' => 'low']];
+                'generation_config' => ScientificContext::generation('P4', 16384)];
             $this->assertCurrent($owner, $run);
             try {
                 $response = ScientificContext::post('P4', $request);
@@ -98,7 +96,7 @@ final class SimulatedP4Writing
                 'origin' => 'gemini_p4_simulated', ...$block];
         }
         unset($block);
-        $this->result = ['id' => $id, 'stage' => 'P4', 'schema_version' => 1, 'simulation_only' => true,
+        $this->result = ['id' => $id, 'stage' => 'P4', 'schema_version' => 1, ...ScientificContext::provenance(),
             'run_id' => $run->id, 'input_fingerprint' => $p3['input_fingerprint'], 'model' => $model,
             'p3_result' => $p3, 'p1_p2_p3_inputs_sha256' => $inputHash, 'writing_scope' => $scope, 'prompt' => $prompt,
             'request' => $request, 'request_sha256' => $request === null ? null : hash('sha256', json_encode($request, JSON_THROW_ON_ERROR)),
@@ -111,11 +109,7 @@ final class SimulatedP4Writing
 
     private function guard(): void
     {
-        if (! app()->environment('testing') || config('file_search.allow_real') !== false
-            || config('gemini.allow_real') !== false || ! Http::preventingStrayRequests()
-            || Http::createPendingRequest()->isAllowedRequestUrl(self::ENDPOINT)) {
-            throw new LogicException('P4 requires testing, closed real transport and HTTP fakes.');
-        }
+        ScientificProfile::guard();
     }
 
     private function assertCurrent(User $owner, AnalysisRun $run): void
@@ -131,7 +125,7 @@ final class SimulatedP4Writing
      */
     private function response(string $body, string $model, array $scope, P4ResultValidator $validator): array
     {
-        $response = json_decode($body, true);
+        $response = ScientificContext::decode($body, $model);
         if (! is_array($response) || ! is_string($response['id'] ?? null)
             || preg_match('/\A[a-zA-Z0-9_-]{1,512}\z/', $response['id']) !== 1
             || ($response['model'] ?? null) !== $model
