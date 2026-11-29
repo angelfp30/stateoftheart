@@ -231,6 +231,9 @@ jobs:
           sudo -n chgrp -R "$runtime_gid" storage
           chmod -R g+rwX,o-rwx storage
           find storage -type d -exec chmod g+s {} +
+          # Defaults are owner-only (0700); provision shared lock roots before either UID uses them.
+          # Keep the same paths/inodes and flock protocol; never chmod historical production data.
+          install -d -m 2770 -g "$runtime_gid" storage/framework/testing/document-locks storage/framework/testing/file-search-locks
           phase=ancestor_traversal
           # Only traversal on checkout ancestors, never write access or a recursive ACL.
           command -v setfacl >/dev/null

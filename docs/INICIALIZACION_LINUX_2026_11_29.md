@@ -585,3 +585,98 @@ Si falla diagnostic, detenerse con su evidencia. Si falla boundary, recuperar
 la excepcion sanitizada que Laravel entregue al listener; no prometer recuperar
 causas internas descartadas sin previous. Las dos etapas siguen pendientes de
 Ubuntu. Esta evidencia no habilita Gemini ni certifica EC2 o cancelacion remota.
+
+## Store preparation blocked: acceso al lock documental entre UIDs
+
+Artefactos de ejecucion 46311877551/1 cotejados: sha, checkout_sha y workflow_sha
+7f8a540c60653b1495faa85cfa62717c5d222892, scope diagnostic-boundary,
+Ubuntu 24.04.5, systemd 255.4, PHP 8.3.37. Diagnostic: 2 casos/31 aserciones
+aprobados. Boundary: 8 aprobados, 1 error, 6 no ejecutados, 38 aserciones.
+Copias originales conservadas solo en storage/app/private/linux-initialization-20261129/run-46311877551-1/.
+No se vuelven a validar capacidades/identidades/proteccion de codigo.
+
+La excepcion recuperada es FileSearchCoordinationException,
+store_preparation_blocked, FileSearchStoreCreation.php:85, llamado por
+AdvanceFileSearchPreparation.php:53. El catch exterior sustituye Throwable y
+no conserva previous: el artefacto demuestra el rechazo, no la excepcion interna.
+La causa de acceso se reconstruye mediante las condiciones deterministas del
+checkout limpio y el recorrido efectivo; no se inventa un stat de locks ausente
+en el artefacto.
+
+1. linuxTrial crea el run con CreateAnalysisRun como runner. Esta accion usa
+   ProjectFileLock::exclusive antes incluso de emitir la autoridad ficticia.
+2. ProjectFileLock crea framework/testing/document-locks con mkdir(...,0700).
+   No se versionan locks ni los precreaba el workflow; el setgid heredado no
+   anade bits de acceso de grupo: el directorio queda owner-only (2700 si
+   hereda setgid). Su propietario es el observador.
+3. El job del worker stateoftheart-worker, UID distinto y GID runtime compartido,
+   entra en FileSearchStoreCreation. Este revalida RequestFileSearchPreparation,
+   que vuelve a ProjectFileLock. La ausencia de x de grupo impide atravesar
+   la raiz y abrir project-ID.lock; acquire rechaza coordinacion fisica no
+   disponible. El catch exterior lo convierte en store_preparation_blocked.
+4. Manifiesto, operador ficticio y perfil ya pasaron entry/attach y preparacion
+   del observador. La regresion local del mismo recorrido acredita sus
+   condiciones funcionales. No se elimina ninguna comprobacion de autorizacion.
+5. FileSearchProviderLock usa el mismo mkdir 0700. En un flujo puede crearlo el
+   worker y bloquear recuperacion del observador, o crearlo el observador en
+   preparacion cientifica y bloquear al worker. Debe preprovisionarse tambien.
+
+Es una omision de preparacion del entorno compartido al separar las identidades,
+no una razon para cambiar los locks ni debilitar el rechazo. Las clases de lock
+no cambiaron al incorporar la frontera externa; antes la fixture ejecutaba el
+worker con el mismo UID. El mismo requisito se aplica a las carpetas productivas
+previstas en el diseno de grupo runtime.
+
+Correccion minima: en el paso existente de preparacion CI, antes de usar la
+fixture, install -d -m 2770 -g runtime_gid de solo dos rutas:
+framework/testing/document-locks y framework/testing/file-search-locks.
+No hay chmod recursivo adicional, cambio de rutas, borrado ni sustitucion de
+inodes activos. Flock, issuer/lease y reentrancia permanecen intactos. Las
+aperturas posteriores c+b usan umask 0007 y generan nuevos .lock 0660, con
+el mismo grupo por setgid. No se modifican clases productivas ni defaults 0700.
+
+La instantanea del worker anade metadatos permitidos de ambas raices y sus
+inodes: propietario/grupo/modo, ausencia de symlink y acceso efectivo. El test
+boundary documental/cientifico exige raiz 2770 del observador, GID runtime e
+inodes 0660 escribibles por el worker; conserva HTTP/processed y demas aserciones.
+Escenarios relacionados inspeccionados: preparacion de stores, revalidacion de
+PDF, subida/cleanup que comparten ProjectFileLock, preparacion cientifica y
+recuperacion que comparten FileSearchProviderLock. ProbeJournal no participa
+en este transporte fake y no se cambia. No se repite P1-P6 completo.
+
+El directorio de diagnostico 2755 esta confirmado por mode/ACL y worker_can_create=false.
+No es un defecto residual del canal actual: el observador propietario escribe
+el JSONL y hay exportaciones correctas del fallo documental. Hay exactamente
+un SOTA_EVIDENCE_PERSIST_FAILED en el registro: contiene la RuntimeException
+sintetica del primer caso y corresponde al destino-directorio deliberadamente
+invalido de WorkerDiagnosticTest, que aprobo. No afecta al error documental.
+Marcador, observador y respaldo stderr permanecen sin cambios.
+
+Validacion local: regresion existente del primer store/checkpoint start_upload,
+1 caso/9 aserciones aprobado (54074 ms). Nueva regresion de lock fisico no
+disponible, 1 caso/12 aserciones aprobado (4629 ms): simula una raiz no-directorio,
+comprueba store_preparation_blocked antes de HTTP y cero consumo, restaura solo
+esa raiz sintetica y confirma un unico HTTP exitoso con la misma autoridad.
+No simula permisos POSIX ni se presenta como evidencia entre UIDs. Su primer
+intento detecto un callback fake registrado como objeto en vez de Closure;
+se corrigio conforme a Factory::stubUrl y se repitio solo ese caso.
+Total focalizado final: 2 casos/21 aserciones. Solo stateoftheart_testing,
+sin migraciones fuera de testing. No se repiten diagnostic (2/31) ni sus pruebas
+unitarias locales acreditadas, puesto que no cambian sus mecanismos.
+Sintaxis/Pint de tres PHP, actionlint/Bash, formato/enlaces Markdown y diff
+se comprueban; conformidad nativa de la correccion pendiente.
+
+Proxima ejecucion despues de publicacion separadamente autorizada:
+
+```sh
+gh workflow run file-search-linux-operational.yml --ref fix/linux-boundary-conformance -f scope=boundary
+```
+
+Conservar Ubuntu 24.04. Recuperar environment.json, observations.jsonl y junit.xml,
+cotejar el nuevo SHA, modos/acceso de locks y primer job documental/cientifico.
+Solo tras aprobar boundary continuar blocked y scientific; no ejecutar full.
+EC2 sigue intacta. Requisito de despliegue precisado en FRONTERA_EXTERNA_LINUX:
+precrear app/private/document-locks y app/private/file-search-locks con grupo
+runtime y 2770 antes de FPM/worker; revisar inodes existentes de forma acotada,
+sin reemplazar locks activos ni aplicar permisos indiscriminados a datos.
+No se emiten permisos reales, no se habilita Gemini y no hay trafico real.

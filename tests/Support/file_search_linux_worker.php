@@ -117,7 +117,24 @@ $snapshot = static function () use ($codePaths, $descriptorPath, $fixture): arra
     $default->mustRun();
     $properties = SystemdWorkerBoundary::parseProperties($default->getOutput());
 
-    return ['groups' => posix_getgroups(), 'code_paths' => $codePaths(),
+    $runtimeLocks = [];
+    foreach (['document-locks', 'file-search-locks'] as $name) {
+        $path = storage_path('framework/testing/'.$name);
+        clearstatcache(true, $path);
+        if (! is_dir($path) || is_link($path)) {
+            throw new RuntimeException('CI shared lock root unavailable: '.$name);
+        }
+        $files = [];
+        foreach (glob($path.'/*.lock') as $file) {
+            $files[] = ['gid' => filegroup($file), 'mode' => sprintf('%04o', fileperms($file) & 07777),
+                'writable' => is_writable($file), 'symlink' => is_link($file)];
+        }
+        $runtimeLocks[$name] = ['uid' => fileowner($path), 'gid' => filegroup($path),
+            'mode' => sprintf('%04o', fileperms($path) & 07777), 'writable' => is_writable($path),
+            'files' => $files];
+    }
+
+    return ['runtime_locks' => $runtimeLocks, 'groups' => posix_getgroups(), 'code_paths' => $codePaths(),
         'authority_writable' => is_writable($descriptorPath),
         'envelope_writable' => is_writable($fixture['prefix'].'.json'),
         'journal_writable' => is_writable($fixture['prefix'].'.jsonl'),

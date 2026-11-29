@@ -6,7 +6,7 @@ Actualizado: 29 de noviembre de 2026.
 ## Base publicada y evidencia recibida
 
 - Rama activa fix/linux-boundary-conformance; base del incremento:
-  38500de1a370fdb3354238a0deb9f19865d465ec.
+  7f8a540c60653b1495faa85cfa62717c5d222892.
   main permanece en 15d2b39615b660048e121b6503417f216df9e892.
   Diagnostico y orquestacion aprobados para commit local, sin push.
 - Incrementos científicos 811b0d4/fa2d952 funcionalmente aprobados. No se repite
@@ -41,28 +41,25 @@ Actualizado: 29 de noviembre de 2026.
 - awaitEvent falla inmediatamente ante fixture_error terminal/salida sin evento.
   Negativos de notificación exigen la causa concreta, no solo muerte del proceso.
 
-## Seguimiento del diagnostico tras 38500de1
+## Rechazo documental localizado y correccion de CI
 
-- Nuevo fallo comunicado: 8 aprobadas, 1 fallo, 6 pendientes, 38 aserciones,
-  0.89 s. Processing/exit(0), sin HTTP/job_exception ni observations.jsonl.
-- El listener podia lanzar al exportar antes del marcador; Laravel captura
-  ese error secundario y aun puede salir con cero. No prueba que sea la misma
-  excepcion anterior. Se conserva inicializacion segura del worker observado.
-- Carpeta de artefactos creada por runner antes de umask 0007: con umask 0022,
-  setgid y sin ACL adicional seria 2755, sin escritura del grupo worker.
-  Faltan stat/ACL efectivos; no se amplian permisos. Nuevo probe los registra.
-- Diagnostico local: worker publica solo en marcador; respaldo stderr saneado.
-  Observador exporta en fallo temprano y finally; error secundario conserva
-  causa y respaldo. Se distinguen job_exception, processed sin HTTP y exit cero.
-- Nueve pruebas locales/48 aserciones aprobadas (canal PHP y observador, no
-  worker nativo ni Linux). Sin cambios productivos ni relajacion de controles.
-- Runner operativo fijado en ubuntu-24.04: compatible por inspeccion con
-  systemd 255 y dependencias requeridas; evidencia nativa todavia pendiente.
-- Siguiente scope diagnostic-boundary: diagnostic y, solo si aprueba, boundary
-  en un unico checkout/job. JUnit separados; sin builds duplicados.
-  Scopes individuales conservados. No se repiten las 9 pruebas/48 aserciones.
-- Actionlint/Bash y ocho escenarios inertes de secuencia/corte aprobados.
-  No ejecutar blocked/scientific/full; triggers main/PR permanecen completos.
+- Ejecucion 46311877551/1, checkout 7f8a540 cotejado con environment.json,
+  Ubuntu 24.04.5/systemd 255. Diagnostic aprobado: 2 casos/31 aserciones.
+  Boundary: 8 aprobadas, 1 error, 6 pendientes, 38 aserciones.
+- Excepcion documental preservada: FileSearchCoordinationException,
+  store_preparation_blocked, FileSearchStoreCreation.php:85. El catch no retiene
+  previous. Recorrido de revalidacion localizado: ProjectFileLock crea su raiz
+  0700 como observador; el worker de otro UID no puede atravesarla/reabrirla.
+- Mismo impedimento en FileSearchProviderLock. Produccion no cambia. CI precrea
+  solo document-locks/file-search-locks con grupo runtime y modo 2770 antes de
+  ambos UIDs. Mismos inodes, flock, firmas, generaciones y plazos conservados.
+- Boundary ampliado para comprobar desde el worker modos/grupo/acceso de las
+  dos raices y sus .lock, junto al procesamiento documental y cientifico.
+- Diagnostico intacto: 2755 confirmado en carpeta de artefactos es suficiente
+  para su propietario observador. Worker no necesita crear observations.jsonl.
+  El unico SOTA_EVIDENCE_PERSIST_FAILED fue inducido por el test sintetico.
+- Siguiente scope exclusivamente boundary; se reutiliza diagnostic aprobado.
+  Blocked/scientific/full pendientes. Sin conformidad Linux completa ni AWS.
 
 ## Validación y siguiente paso mínimo
 

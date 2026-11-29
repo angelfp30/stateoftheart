@@ -202,6 +202,13 @@ El administrador Ubuntu, no deploy/worker, deberá:
    acceso a otros usuarios; revisar archivos privados existentes y dar solo el
    acceso de grupo necesario (0660). Revisar enlaces antes de cualquier cambio;
    no aplicar chmod/chown recursivo al repositorio ni tocar PDFs/datos por contenido.
+   Precrear tambien app/private/document-locks y app/private/file-search-locks
+   dentro de shared/storage, con propietario operativo aprobado, grupo runtime
+   y modo 2770, antes de que PHP-FPM o el worker los utilicen. Sus constructores
+   usan 0700 solo cuando la carpeta no existe; entre UIDs distintos eso impide
+   compartir los locks. Con umask 0007, los nuevos inodes .lock quedan 0660.
+   No borrar/recrear locks activos ni cambiar sus rutas: se conserva flock y el
+   mismo inode para exclusion. Auditar de forma acotada los inodes existentes.
    Probar lectura de documentos y lectura/escritura cruzada de un archivo sintético
    entre www-data y stateoftheart-worker; Windows no acredita este permiso.
 5. Instalar plantillas root:root 0644 en /etc/systemd/system. Crear directorio

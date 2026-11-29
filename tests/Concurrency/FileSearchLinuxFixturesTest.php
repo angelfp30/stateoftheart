@@ -1,7 +1,10 @@
 <?php
 
 use App\Actions\RecoverFileSearchDispatches;
+use App\Actions\RequestFileSearchPreparation;
 use App\Services\Analysis\AnalysisConfiguration;
+use App\Services\Documents\DocumentFiles;
+use App\Services\Documents\ProjectFileLock;
 use App\Services\FileSearch\FileSearchAdmission;
 use App\Services\FileSearch\FileSearchCoordinationException;
 use App\Services\FileSearch\FileSearchDocumentClock;
@@ -156,3 +159,39 @@ test('abandoned store recovery preserves the prepared root and its uncertain obs
     });
     expect($p->run->fresh()->getAttributes())->toEqual($scientific);
 })->with(['before_consumption', 'consumed_before_http', 'response_without_resolution']);
+
+test('physical project lock failure blocks store before HTTP and retry preserves the signed state', function () {
+    [$preparation, $authorization, $prefix] = linuxTrial();
+    $root = storage_path('framework/testing/project-lock-regression-'.bin2hex(random_bytes(12)));
+    file_put_contents($root, 'synthetic non-directory');
+    $make = static fn () => new FileSearchStoreCreation(app(FileSearchProviderLock::class),
+        app(FileSearchAdmission::class), new RequestFileSearchPreparation(
+            app(DocumentFiles::class), new ProjectFileLock($root)));
+    try {
+        app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($make, $preparation, $authorization) {
+            $before = $authorization->state(static fn (array &$state) => $state['used']);
+            expect(fn () => $make()->handle($preparation->run_id))
+                ->toThrow(FileSearchCoordinationException::class, 'store_preparation_blocked');
+            Http::assertNothingSent();
+            expect($authorization->state(static fn (array &$state) => $state['used']))->toBe($before);
+            expect($preparation->fresh()->remote_store_name)->toBeNull();
+        });
+        unlink($root); // Only this synthetic obstacle, never a real lock inode.
+        mkdir($root, 0770);
+        $provider = new FileSearchTrialFakeProvider($preparation->run_id);
+        Http::fake(['https://generativelanguage.googleapis.com/*' => $provider(...)]);
+        app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($make, $preparation, $authorization) {
+            expect($make()->handle($preparation->run_id))->toBeTrue();
+            Http::assertSentCount(1);
+            expect($preparation->fresh()->remote_store_name)->toBe('fileSearchStores/synthetic-linux');
+            expect($authorization->state(static fn (array &$state) => count($state['used'])))->toBe(1);
+        });
+    } finally {
+        if (is_dir($root)) {
+            unlink($root.'/project-'.$preparation->run->project_id.'.lock');
+            rmdir($root);
+        } elseif (is_file($root)) {
+            unlink($root);
+        }
+    }
+});

@@ -68,6 +68,16 @@ test('initialization securely processes one innocent native job with fake HTTP',
             expect($path['writable'])->toBeFalse('Code or ancestor writable: '.$path['path']);
             expect($path['write_opened'])->toBeFalse('Effective code write: '.$path['path']);
         }
+        foreach ($snapshot['runtime_locks'] as $name => $root) {
+            expect($root['uid'])->toBe(posix_geteuid())->and($root['gid'])->toBe(posix_getegid());
+            expect($root['mode'])->toBe('2770', $name.' shared lock directory');
+            expect($root['writable'])->toBeTrue($name.' worker access');
+            foreach ($root['files'] as $file) {
+                expect($file['gid'])->toBe(posix_getegid());
+                expect(octdec($file['mode']) & 0777)->toBe(0660);
+                expect($file['writable'])->toBeTrue()->and($file['symlink'])->toBeFalse();
+            }
+        }
         expect($snapshot['all']['ProtectSystem'])->toBe('strict');
         expect($snapshot['all']['ControlGroup'])->toBe('/system.slice/'.$worker->unit);
         expect($snapshot['process_security']['NoNewPrivs'])->toBe('1');
