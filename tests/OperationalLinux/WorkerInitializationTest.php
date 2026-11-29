@@ -57,6 +57,18 @@ test('initialization securely processes one innocent native job with fake HTTP',
             'InvocationID' => $boot['invocation_id']]);
         expect($snapshot['name'])->toBe($worker->unit)->and($snapshot['uid'])->not->toBe(0)
             ->and($snapshot['umask'])->toBe('0007');
+        expect($snapshot['uid'])->toBe(posix_getpwnam('stateoftheart-worker')['uid'])
+            ->not->toBe(posix_geteuid())->and($snapshot['gid'])->toBe(posix_getegid());
+        expect($snapshot['authority_writable'])->toBeFalse()
+            ->and($snapshot['authority_directory_writable'])->toBeFalse()
+            ->and($snapshot['envelope_writable'])->toBeFalse()
+            ->and($snapshot['journal_writable'])->toBeTrue();
+        foreach ($snapshot['code_paths'] as $path) {
+            expect($path['realpath'])->not->toBeFalse();
+            expect($path['writable'])->toBeFalse('Code or ancestor writable: '.$path['path']);
+            expect($path['write_opened'])->toBeFalse('Effective code write: '.$path['path']);
+        }
+        expect($snapshot['all']['ProtectSystem'])->toBe('strict');
         expect($snapshot['all']['ControlGroup'])->toBe('/system.slice/'.$worker->unit);
         expect($snapshot['process_security']['NoNewPrivs'])->toBe('1');
         if ($snapshot['default_capability_present']) {
@@ -134,5 +146,33 @@ test('initialization private disks interoperate across distinct UIDs in the runt
         if ($root !== null) {
             privateRuntimeCleanup($root);
         }
+    }
+});
+
+test('initialization rejects effectively writable code using the production guard', function () {
+    linuxConfigureFixture();
+    [, , $prefix, $descriptor] = linuxTrial();
+    $root = privateRuntimeRoot();
+    file_put_contents($root.'/artisan', 'data-only writable sentinel');
+    foreach (['app', 'bootstrap', 'config', 'vendor', 'ops'] as $path) {
+        mkdir($root.'/'.$path, 0770);
+    }
+    $fixture = json_decode(file_get_contents($descriptor), true, 32, JSON_THROW_ON_ERROR);
+    $fixture['mutable_code_root'] = $root;
+    file_put_contents($descriptor, json_encode($fixture, JSON_THROW_ON_ERROR));
+    $worker = new Observer($descriptor, 'mutable-code', $prefix.'.mutable.events');
+    try {
+        $error = $worker->awaitEvent('fixture_error');
+        expect($error['type'])->toBe('worker_boundary_mutable_code');
+        expect($error['uid'])->toBe(posix_getpwnam('stateoftheart-worker')['uid']);
+        $artisan = array_values(array_filter($error['code_paths'], fn ($path) => $path['path'] === $root.'/artisan'));
+        expect($artisan)->toHaveCount(1);
+        expect($artisan[0]['writable'])->toBeTrue()->and($artisan[0]['write_opened'])->toBeTrue();
+        expect($worker->event('options'))->not->toBeNull();
+        expect($worker->event('processing'))->toBeNull()->and($worker->event('http'))->toBeNull();
+        expect(DB::table('jobs')->whereNotNull('reserved_at')->count())->toBe(0);
+    } finally {
+        $worker->killAndConfirm();
+        privateRuntimeCleanup($root);
     }
 });

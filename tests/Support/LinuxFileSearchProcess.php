@@ -26,12 +26,24 @@ final class LinuxFileSearchProcess
         $this->cgroup = '/sys/fs/cgroup/system.slice/'.$this->unit;
         $fixture = json_decode(file_get_contents($descriptor), true, 32, JSON_THROW_ON_ERROR);
         $science = $fixture['science'] ?? false;
-        $user = posix_getpwuid(posix_geteuid())['name'];
+        $user = 'stateoftheart-worker';
+        if (posix_getpwnam($user) === false || posix_getpwnam($user)['uid'] === posix_geteuid()) {
+            throw new RuntimeException('A distinct no-login CI worker must be prepared.');
+        }
+        // Only the observer may replace authority/descriptor files or the containing directory.
+        // The worker can append the exact journal and marker, not replace them.
+        if (! chmod(dirname($descriptor), 02750)
+            || ! chmod($descriptor, 0640) || ! chmod($fixture['prefix'].'.json', 0640)
+            || ! chmod($fixture['prefix'].'.jsonl', 0660)
+            || file_put_contents($marker, '') !== 0 || ! chmod($marker, 0660)) {
+            throw new RuntimeException('Cannot protect CI authority and runtime journal.');
+        }
         // Only a disposable GitHub runner may launch these test services.
         // No inherited credentials are forwarded. The fixture loads .env.testing.
         $args = ['sudo', '-n', '/usr/bin/systemd-run', '--quiet', '--wait', '--pipe',
             '--unit='.$this->unit, '--service-type=notify',
-            '--property=User='.$user, '--property=WorkingDirectory='.dirname(__DIR__, 2),
+            '--property=User='.$user, '--property=Group='.(string) posix_getegid(),
+            '--property=SupplementaryGroups=', '--property=WorkingDirectory='.dirname(__DIR__, 2),
             '--property=NotifyAccess=main', '--property=KillMode=control-group',
             '--property=WatchdogSec='.($science ? '150s' : '90s'),
             '--property=WatchdogSignal=SIGKILL', '--property=KillSignal=SIGKILL',
@@ -42,7 +54,8 @@ final class LinuxFileSearchProcess
             '--property=NoNewPrivileges=yes', '--property=ProtectSystem=strict',
             '--property=ProtectControlGroups=yes', '--property=Delegate=no',
             '--property=CapabilityBoundingSet=', '--property=AmbientCapabilities=', '--property=UMask=0007',
-            '--property=ReadWritePaths='.dirname(__DIR__, 2).'/storage'];
+            '--property=ReadOnlyPaths='.dirname($descriptor),
+            '--property=ReadWritePaths='.dirname(__DIR__, 2).'/storage '.$fixture['prefix'].'.jsonl '.$marker];
         $environment = ['APP_ENV' => 'testing', 'DB_CONNECTION' => 'pgsql',
             'DB_DATABASE' => 'stateoftheart_testing', 'DB_URL' => '',
             'DB_HOST' => '127.0.0.1', 'DB_PORT' => '5432', 'DB_USERNAME' => 'postgres',

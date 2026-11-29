@@ -209,3 +209,79 @@ generaciones, presupuestos, incertidumbre remota y limpieza conservadora.
 
 Sin staging, commit, push, AWS, migraciones fuera de testing, permisos reales,
 credenciales Gemini o tráfico real. Aprobación Linux false y transporte cerrado.
+
+## Seguimiento boundary: separación de identidades CI
+
+Base local: rama `fix/linux-boundary-conformance`, HEAD
+`015e791f40554d0489852df5e9715be4c7640f47`; main conserva
+`15d2b39615b660048e121b6503417f216df9e892`.
+
+El responsable comunica boundary: 8 aprobadas, 1 fallida, 5 pendientes,
+38 aserciones, 1.09 s. Informa capacidades vacías/cero, NoNewPrivs=1,
+KillMode=control-group y default_capability_present=false con valor null:
+la omisión de propiedades vacías queda confirmada en ese runner. Se conserva
+íntegro el parser aprobado. La detección terminal inmediata también funcionó.
+No se recibió aquí un nuevo archivo/artefacto con checkout_sha/run/intento;
+el SHA esperado no se presenta como checkout cotejado independientemente.
+
+El siguiente rechazo es worker_boundary_mutable_code. El control productivo
+recorre, en orden, artisan, app, bootstrap, config, vendor y ops y rechaza
+is_writable(base_path(ruta)). La fixture de 015e791 obtenía User del UID del
+observador: runner. La unidad productiva ya usa stateoftheart-worker, distinto
+del propietario deploy. El registro comunicado indica UID/GID 1001 y Group
+vacío, coherente con el grupo primario implícito de runner. Compartir identidad
+con el propietario del checkout explica el rechazo. Artisan es el primer
+candidato; sin el artefacto y stat del runner no se certifica cuál fue la ruta
+exacta, su destino real, modo ni los grupos suplementarios de esa ejecución.
+ProtectSystem=strict no sustituye la separación de propietarios exigida por
+el control y no se elimina ni se modifica el control para aprobar la fixture.
+
+Corrección limitada al workflow y fixtures:
+
+- Crear stateoftheart-worker sin home/login ni grupos sudo/admin. Observador
+  runner propietario del checkout; GID primario del observador reutilizado
+  explícitamente como grupo runtime desechable. Sin sudo para el worker.
+- ACL de solo tránsito en ancestros del checkout, nunca permiso de escritura.
+  setfacl debe estar disponible en el runner. Preflight sigue enlaces de código,
+  dependencias, configuración y fixtures con find -L -writable como worker;
+  cualquier error o ruta escribible detiene la preparación. PHP tampoco debe
+  ser escribible por esa identidad. No se amplían permisos del código.
+- Solo storage de este runner desechable recibe grupo runtime y setgid; umask
+  0007 para observador/worker. No es un chmod de históricos en producción.
+- Autoridad/descriptor 0640 y directorio 2750, protegido además por un montaje
+  ReadOnlyPaths. Diario y marcador preexistentes 0660 con excepciones exactas
+  ReadWritePaths dentro de ese montaje. El worker puede escribirlos, no
+  sustituir autoridad ni su directorio. No se cambia la firma ni la autoridad
+  ficticia y no se habilita transporte real.
+- Diagnóstico allowlist de rutas lógicas/reales, enlaces, UID/GID, modos,
+  grupos efectivos/suplementarios, ancestros y propiedades del namespace.
+  Sondas efectivas: abrir archivo r+ sin escribir contenido y crear/eliminar
+  un directorio aleatorio; ninguna debe poder escribir código ni ancestros.
+- Inicialización documental/científica conserva procesamiento inocuo HTTP fake,
+  identidad PID/invocation/cgroup y checks de capacidades. Añadido un negativo:
+  raíz de datos runtime con artisan escribible, sin cargar ejecutables de esa
+  raíz; el guard productivo debe rechazar antes de reserva/HTTP por la causa
+  exacta worker_boundary_mutable_code, con ruta y acceso efectivo registrados.
+- Tres discos privados y sonda entre UIDs del mismo grupo se conservan. No
+  cambia configuración de discos, unidades productivas, parser ni timeouts.
+
+Validación local de este seguimiento: sintaxis de tres PHP y Pint aprobados;
+actionlint del workflow aprobado sin ShellCheck/Pyflakes externos. No se
+repiten los ocho casos unitarios acreditados ni suites funcionales o de BD.
+Windows no acredita systemd, ACL/POSIX, namespaces ni la nueva identidad.
+La nueva prueba negativa y las aceptaciones quedan pendientes de Ubuntu.
+
+Tras revisión/publicación separadamente autorizadas, ejecutar únicamente:
+
+```sh
+gh workflow run file-search-linux-operational.yml --ref fix/linux-boundary-conformance -f scope=boundary
+```
+
+Cotejar environment.json (checkout_sha del futuro commit, scope/ref/run/intento)
+y revisar observations.jsonl/junit.xml del artefacto. Conservar --bail y no
+avanzar a blocked/scientific/full si boundary falla. Triggers main/PR y scopes
+no cambian. Los tres bloqueos originales continúan pendientes; esta corrección
+no acredita terminación ni cancelación remota. AWS no requiere rediseño ni
+nuevos servicios: sigue pendiente instalar/verificar el usuario/grupo runtime,
+propietario deploy, ancestros/symlinks y autoridad/diario según diseño aprobado.
+Sin staging, commit, push, AWS, migraciones, Gemini real ni permisos reales.

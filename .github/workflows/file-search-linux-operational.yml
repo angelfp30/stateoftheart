@@ -194,6 +194,27 @@ jobs:
           npm ci
           npm run build
 
+      - name: Prepare separate disposable worker identity
+        run: |
+          # Observer owns the checkout; the no-login worker has no sudo membership.
+          sudo useradd --no-create-home --user-group --shell /usr/sbin/nologin stateoftheart-worker
+          test "$(id -Gn stateoftheart-worker)" = stateoftheart-worker
+          # Reuse the observer's primary GID as the disposable runtime group.
+          sudo chgrp -R "$(id -g)" storage
+          chmod -R g+rwX,o-rwx storage
+          find storage -type d -exec chmod g+s {} +
+          # Only traversal on checkout ancestors, never write access or a recursive ACL.
+          parent="$(dirname "$GITHUB_WORKSPACE")"
+          while [ "$parent" != / ]; do
+            sudo setfacl -m u:stateoftheart-worker:--x "$parent"
+            parent="$(dirname "$parent")"
+          done
+          test -z "$(sudo -u stateoftheart-worker id -nG | tr ' ' '\n' | grep -E '^(sudo|admin)$' || true)"
+          # Follow dependency symlinks too. Refuse a worker-writable executable tree.
+          mutable="$(sudo -u stateoftheart-worker -g "$(id -gn)" find -L "$GITHUB_WORKSPACE/artisan" "$GITHUB_WORKSPACE/app" "$GITHUB_WORKSPACE/bootstrap" "$GITHUB_WORKSPACE/config" "$GITHUB_WORKSPACE/vendor" "$GITHUB_WORKSPACE/ops" "$GITHUB_WORKSPACE/tests" -writable -print -quit)"
+          test -z "$mutable" || { printf 'Worker-writable code: %s\n' "$mutable"; exit 1; }
+          sudo -u stateoftheart-worker -g "$(id -gn)" test ! -w "$(command -v php)"
+
       # Independent runner/database; failures remain mandatory operational evidence.
       - name: Verify Linux operational prerequisites
         run: |
@@ -221,6 +242,7 @@ jobs:
             full) selection=(tests/OperationalLinux) ;;
             *) exit 1 ;;
           esac
+          umask 0007
           php vendor/bin/pest "${selection[@]}" --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --colors=never --log-junit=storage/framework/testing/linux-operational/junit.xml
 
       - name: Preserve sanitized Linux observations

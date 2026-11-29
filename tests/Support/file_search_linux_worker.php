@@ -54,10 +54,59 @@ $emit = static function (string $event, array $data = []) use ($marker): void {
     }
 };
 // Diagnostic allowlist only; never publish Environment or full unit output.
-$snapshot = static function (): array {
+$codePaths = static function (): array {
+    $paths = [base_path(), ...array_map(static fn ($path) => base_path($path),
+        ['artisan', 'app', 'bootstrap', 'config', 'vendor', 'ops'])];
+    $parent = dirname(base_path());
+    while (true) {
+        $paths[] = $parent;
+        if ($parent === dirname($parent)) {
+            break;
+        }
+        $parent = dirname($parent);
+    }
+
+    $realBase = realpath(base_path());
+    if ($realBase !== false) {
+        $parent = $realBase;
+        while (true) {
+            $paths[] = $parent;
+            if ($parent === dirname($parent)) {
+                break;
+            }
+            $parent = dirname($parent);
+        }
+    }
+
+    return array_map(static function ($path): array {
+        clearstatcache(true, $path);
+        $real = realpath($path);
+        // Probe effective namespace access without changing existing file contents.
+        if (is_dir($path)) {
+            $probe = $path.'/.sota-write-probe-'.bin2hex(random_bytes(12));
+            $opened = @mkdir($probe, 0700);
+            if ($opened && ! rmdir($probe)) {
+                throw new RuntimeException('Cannot remove unexpected writable code probe.');
+            }
+        } else {
+            $handle = @fopen($path, 'r+');
+            $opened = $handle !== false;
+            if ($handle !== false) {
+                fclose($handle);
+            }
+        }
+
+        return ['path' => $path, 'realpath' => $real, 'symlink' => is_link($path),
+            'uid' => fileowner($path), 'gid' => filegroup($path),
+            'mode' => sprintf('%04o', fileperms($path) & 07777),
+            'writable' => is_writable($path), 'write_opened' => $opened];
+    }, array_values(array_unique($paths)));
+};
+$snapshot = static function () use ($codePaths, $descriptorPath, $fixture): array {
     $unit = basename(trim(explode('0::', file_get_contents('/proc/self/cgroup'))[1]));
     $fields = ['InactiveExitTimestampMonotonic', 'User', 'Group', 'MainPID', 'InvocationID', 'ControlGroup', 'CapabilityBoundingSet',
-        'AmbientCapabilities', 'NoNewPrivileges', 'NotifyAccess', 'KillMode', 'UMask'];
+        'AmbientCapabilities', 'NoNewPrivileges', 'NotifyAccess', 'KillMode', 'UMask',
+        'ProtectSystem', 'ReadWritePaths', 'ReadOnlyPaths', 'SupplementaryGroups'];
     $all = new Process(['/usr/bin/systemctl', 'show', $unit, '--all', '--no-pager',
         '--property='.implode(',', $fields)]);
     $all->setTimeout(3);
@@ -67,7 +116,12 @@ $snapshot = static function (): array {
     $default->mustRun();
     $properties = SystemdWorkerBoundary::parseProperties($default->getOutput());
 
-    return ['name' => $unit, 'uid' => posix_geteuid(), 'gid' => posix_getegid(), 'umask' => sprintf('%04o', umask()), 'all' => SystemdWorkerBoundary::parseProperties($all->getOutput()),
+    return ['groups' => posix_getgroups(), 'code_paths' => $codePaths(),
+        'authority_writable' => is_writable($descriptorPath),
+        'envelope_writable' => is_writable($fixture['prefix'].'.json'),
+        'journal_writable' => is_writable($fixture['prefix'].'.jsonl'),
+        'authority_directory_writable' => is_writable(dirname($descriptorPath)),
+        'name' => $unit, 'uid' => posix_geteuid(), 'gid' => posix_getegid(), 'umask' => sprintf('%04o', umask()), 'all' => SystemdWorkerBoundary::parseProperties($all->getOutput()),
         'default_capability_present' => array_key_exists('CapabilityBoundingSet', $properties),
         'default_capability_value' => $properties['CapabilityBoundingSet'] ?? null,
         'process_security' => SystemdWorkerBoundary::processSecurity(file_get_contents('/proc/self/status'))];
@@ -220,12 +274,19 @@ try {
                 putenv('NOTIFY_SOCKET');
             }
 
+            if ($mode === 'mutable-code') {
+                // Data-only writable root: no executable is loaded from it.
+                // Exercise the actual production guard, not a test replacement.
+                app()->setBasePath($fixture['mutable_code_root']);
+            }
+
             return Artisan::call('queue:work', $arguments);
         });
     $emit('exit', ['code' => $result]);
     exit($result);
 } catch (Throwable $exception) {
-    $emit('fixture_error', ['type' => $exception instanceof FileSearchCoordinationException ? $exception->reason
+    $emit('fixture_error', ['code_paths' => $codePaths(), 'uid' => posix_geteuid(),
+        'gid' => posix_getegid(), 'groups' => posix_getgroups(), 'type' => $exception instanceof FileSearchCoordinationException ? $exception->reason
         : (str_starts_with($exception->getMessage(), 'worker_boundary_') ? $exception->getMessage() : get_class($exception))]);
     exit(1);
 }
