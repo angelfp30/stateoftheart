@@ -17,6 +17,8 @@ final class LinuxFileSearchProcess
 
     public readonly string $cgroup;
 
+    public ?string $evidencePath = null;
+
     public function __construct(string $descriptor, string $mode, public readonly string $marker)
     {
         if (PHP_OS_FAMILY !== 'Linux' || ! app()->environment('testing')) {
@@ -74,13 +76,35 @@ final class LinuxFileSearchProcess
     public function events(): array
     {
         clearstatcache(true, $this->marker);
-        if (! is_file($this->marker)) {
-            return [];
+        try {
+            $bytes = is_file($this->marker) ? @file_get_contents($this->marker) : '';
+        } catch (\Throwable) {
+            $bytes = false;
         }
-        $lines = explode("\n", file_get_contents($this->marker));
+        $lines = explode("\n", $bytes === false ? '' : $bytes);
         array_pop($lines); // Ignore a partially written final row.
 
-        return array_map(static fn ($line) => json_decode($line, true, 32, JSON_THROW_ON_ERROR), $lines);
+        $rows = $bytes === false ? [['event' => 'diagnostic_marker_unreadable']] : [];
+        foreach ($lines as $line) {
+            $row = json_decode($line, true);
+            if (is_array($row) && isset($row['event'])) {
+                $rows[] = $row;
+            } else {
+                $rows[] = ['event' => 'diagnostic_marker_corrupt'];
+            }
+        }
+        if (isset($this->process)) {
+            foreach (explode("\n", $this->process->getErrorOutput()) as $line) {
+                if (str_starts_with($line, 'SOTA_JOB_EXCEPTION ')) {
+                    $row = json_decode(substr($line, strlen('SOTA_JOB_EXCEPTION ')), true);
+                    if (is_array($row) && ($row['event'] ?? null) === 'job_exception') {
+                        $rows[] = $row;
+                    }
+                }
+            }
+        }
+
+        return $rows;
     }
 
     /** @return array<string, mixed>|null */
@@ -114,13 +138,20 @@ final class LinuxFileSearchProcess
         if (! self::waitUntil(function () use ($event, $failOnJobException): bool {
             $error = $this->event('fixture_error');
             if ($event !== 'fixture_error' && $error !== null) {
+                $this->preserveDiagnostics();
                 throw new RuntimeException('Terminal fixture error awaiting '.$event.'; observed: '.
+                    json_encode($this->events(), JSON_THROW_ON_ERROR));
+            }
+            if ($this->event('diagnostic_marker_corrupt') !== null || $this->event('diagnostic_marker_unreadable') !== null) {
+                $this->preserveDiagnostics();
+                throw new RuntimeException('Diagnostic marker failed awaiting '.$event.'; observed: '.
                     json_encode($this->events(), JSON_THROW_ON_ERROR));
             }
             if ($this->event($event) !== null) {
                 return true;
             }
             if ($failOnJobException && $this->event('job_exception') !== null) {
+                $this->preserveDiagnostics();
                 throw new RuntimeException('Job exception awaiting '.$event.'; observed: '.
                     json_encode($this->events(), JSON_THROW_ON_ERROR));
             }
@@ -129,17 +160,38 @@ final class LinuxFileSearchProcess
                 if ($this->event($event) !== null) {
                     return true;
                 }
+                $this->preserveDiagnostics();
                 throw new RuntimeException('Worker exited awaiting '.$event.'; exit='.$this->process->getExitCode().
                     '; observed: '.json_encode($this->events(), JSON_THROW_ON_ERROR));
             }
 
             return false;
         }, $seconds)) {
+            $this->preserveDiagnostics();
             throw new RuntimeException('Missing operational event: '.$event.'; observed: '.
                 json_encode($this->events(), JSON_THROW_ON_ERROR));
         }
 
         return $this->event($event);
+    }
+
+    /** Export even if the assertion fails or the daemon reports exit zero. */
+    public function preserveDiagnostics(?string $destination = null): bool
+    {
+        $events = $this->events();
+        $names = array_column($events, 'event');
+        $exceptions = array_values(array_filter($events, fn ($row) => $row['event'] === 'job_exception'));
+        $record = ['scenario' => 'worker-diagnostics', 'events' => $names, 'exceptions' => $exceptions,
+            'http_seen' => in_array('http', $names, true),
+            'processed_seen' => in_array('processed', $names, true),
+            'diagnostic_target' => $this->event('diagnostic_target'),
+            'exit_code' => $this->event('exit')['code'] ?? (isset($this->process) ? $this->process->getExitCode() : null),
+            'boundary' => array_intersect_key($this->event('options')['unit']['all'] ?? [],
+                array_flip(['MainPID', 'InvocationID', 'ProtectSystem', 'ReadOnlyPaths', 'ReadWritePaths'])),
+            'transport' => 'http_fake', 'linux_approved' => false];
+
+        return LinuxWorkerDiagnostics::persist($record, $destination ?? $this->evidencePath
+            ?? dirname(__DIR__, 2).'/storage/framework/testing/linux-operational/observations.jsonl');
     }
 
     /** @return array<string, string> */
@@ -198,6 +250,15 @@ final class LinuxFileSearchProcess
 
     /** Cleanup occurs after observation; its signal must never count as daemon termination. */
     public function killAndConfirm(): void
+    {
+        try {
+            $this->stopAndConfirm();
+        } finally {
+            $this->preserveDiagnostics();
+        }
+    }
+
+    private function stopAndConfirm(): void
     {
         if ($this->cleaned) {
             return;

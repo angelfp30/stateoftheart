@@ -45,6 +45,47 @@ final class LinuxWorkerDiagnostics
             'chain' => $chain, 'trace' => $trace];
     }
 
+    /** The established marker is primary. Never throw a diagnostic error into Laravel. */
+    public static function publish(Throwable $exception, string $marker, array $context): void
+    {
+        try {
+            $diagnostic = self::exception($exception);
+        } catch (Throwable) {
+            $diagnostic = ['class' => self::symbol(get_class($exception)),
+                'message' => '[redacted: diagnostic serialization failed]',
+                'file' => self::source($exception->getFile()), 'line' => $exception->getLine()];
+        }
+        $row = ['event' => 'job_exception', 'monotonic' => hrtime(true) / 1e9,
+            'wall' => microtime(true), 'pid' => getmypid(), 'exception' => $diagnostic,
+            'run_id' => (int) ($context['run_id'] ?? 0), 'job_id' => (int) ($context['job_id'] ?? 0),
+            'transport' => 'http_fake', 'linux_approved' => false];
+        $bytes = json_encode($row, JSON_THROW_ON_ERROR)."\n";
+        try {
+            if (@file_put_contents($marker, $bytes, FILE_APPEND | LOCK_EX) === strlen($bytes)) {
+                return;
+            }
+        } catch (Throwable) {
+            // The original sanitized record survives a warning converted to ErrorException.
+        }
+        fwrite(STDERR, 'SOTA_JOB_EXCEPTION '.$bytes);
+    }
+
+    /** Observer-only export. A failure must preserve the cause through sanitized stderr. */
+    public static function persist(array $record, string $destination): bool
+    {
+        $bytes = json_encode($record, JSON_THROW_ON_ERROR)."\n";
+        try {
+            if (@file_put_contents($destination, $bytes, FILE_APPEND | LOCK_EX) === strlen($bytes)) {
+                return true;
+            }
+        } catch (Throwable) {
+            // Do not replace an assertion/job exception with a secondary filesystem error.
+        }
+        fwrite(STDERR, 'SOTA_EVIDENCE_PERSIST_FAILED '.$bytes);
+
+        return false;
+    }
+
     private static function source(string $file): string
     {
         $root = str_replace('\\', '/', dirname(__DIR__, 2)).'/';

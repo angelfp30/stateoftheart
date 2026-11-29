@@ -5,9 +5,10 @@ Actualizado: 29 de noviembre de 2026.
 
 ## Base publicada y evidencia recibida
 
-- Rama activa fix/linux-boundary-conformance, HEAD e66cf474145bab22080b212903dd38f4d4004c90.
+- Rama activa fix/linux-boundary-conformance; base del incremento:
+  38500de1a370fdb3354238a0deb9f19865d465ec.
   main permanece en 15d2b39615b660048e121b6503417f216df9e892.
-  Diagnostico local de job_exception sin staging/commit/push.
+  Diagnostico y orquestacion aprobados para commit local, sin push.
 - Incrementos científicos 811b0d4/fa2d952 funcionalmente aprobados. No se repite
   su integración completa ni se modifica P1–P6, prompts o modelo.
 - CI operativo recibido: 36 fallos, 16 aprobados, 871 aserciones, 940.93 s.
@@ -40,27 +41,28 @@ Actualizado: 29 de noviembre de 2026.
 - awaitEvent falla inmediatamente ante fixture_error terminal/salida sin evento.
   Negativos de notificación exigen la causa concreta, no solo muerte del proceso.
 
-## Seguimiento boundary: excepcion previa a HTTP
+## Seguimiento del diagnostico tras 38500de1
 
-- Nuevo adjunto: 8 aprobadas, 1 fallo, 6 pendientes, 38 aserciones, 2.47 s.
-  Artefacto recibido: checkout_sha e66cf474145bab22080b212903dd38f4d4004c90,
-  run 46306054711/intento 1, scope boundary. Ubuntu 26.04.1, systemd 259.
-- Worker documental observado alcanza processing con UID 1002/GID 1001,
-  codigo y ancestros protegidos, autoridad solo lectura, diario escribible,
-  capacidades cero, umask 0007, reserva attempts=1 y PostgreSQL check 250ms.
-  No se reproducen CapabilityBoundingSet ni mutable_code. Se conservan controles.
-- job_exception aparece 67.7 ms despues, sin HTTP; exit cero no acredita exito.
-  Clase/mensaje original ausentes. No se atribuye a permisos ni a produccion.
-- observations.jsonl no se genero: su escritura anterior era posterior al
-  exito, inalcanzable tras awaitEvent(http). El uploader ya lo incluia.
-  JUnit solo conserva el fallo del observador, no la excepcion original.
-- Diagnostico local sanitizado de excepcion/traza sin argumentos, conservado en
-  observations.jsonl. Espera temprana optativa solo para inicializacion.
-- Seis pruebas nuevas de sanitizacion/observador: 21 aserciones aprobadas en
-  Windows; no prueban Linux. Sin repetir unitarias acreditadas ni suites de BD.
-- Proxima ejecucion solo boundary tras revision/publicacion autorizadas.
-  Pendiente caso cientifico, escrituras entre UIDs y demas casos no ejecutados.
-  No iniciar blocked/scientific/full. Sin cambios AWS o transporte real.
+- Nuevo fallo comunicado: 8 aprobadas, 1 fallo, 6 pendientes, 38 aserciones,
+  0.89 s. Processing/exit(0), sin HTTP/job_exception ni observations.jsonl.
+- El listener podia lanzar al exportar antes del marcador; Laravel captura
+  ese error secundario y aun puede salir con cero. No prueba que sea la misma
+  excepcion anterior. Se conserva inicializacion segura del worker observado.
+- Carpeta de artefactos creada por runner antes de umask 0007: con umask 0022,
+  setgid y sin ACL adicional seria 2755, sin escritura del grupo worker.
+  Faltan stat/ACL efectivos; no se amplian permisos. Nuevo probe los registra.
+- Diagnostico local: worker publica solo en marcador; respaldo stderr saneado.
+  Observador exporta en fallo temprano y finally; error secundario conserva
+  causa y respaldo. Se distinguen job_exception, processed sin HTTP y exit cero.
+- Nueve pruebas locales/48 aserciones aprobadas (canal PHP y observador, no
+  worker nativo ni Linux). Sin cambios productivos ni relajacion de controles.
+- Runner operativo fijado en ubuntu-24.04: compatible por inspeccion con
+  systemd 255 y dependencias requeridas; evidencia nativa todavia pendiente.
+- Siguiente scope diagnostic-boundary: diagnostic y, solo si aprueba, boundary
+  en un unico checkout/job. JUnit separados; sin builds duplicados.
+  Scopes individuales conservados. No se repiten las 9 pruebas/48 aserciones.
+- Actionlint/Bash y ocho escenarios inertes de secuencia/corte aprobados.
+  No ejecutar blocked/scientific/full; triggers main/PR permanecen completos.
 
 ## Validación y siguiente paso mínimo
 

@@ -418,3 +418,170 @@ como una copia original de los archivos. Estado local: siete archivos del
 incremento pendientes, indice vacio. main/AWS/produccion intactos.
 Siguiente scope exclusivamente boundary despues de revision/publicacion
 separadamente autorizadas; blocked/scientific/full permanecen pendientes.
+
+## Seguimiento 38500de1: diagnostico sin ocultar la causa primaria
+
+SHA comunicado y confirmado por el responsable:
+38500de1a370fdb3354238a0deb9f19865d465ec. La nueva secuencia comunicada es
+boot/options/processing/exit(0), sin job_exception, HTTP ni observations.jsonl:
+8 aprobadas, 1 fallo, 6 pendientes, 38 aserciones, 0.89 s. No se dispone aqui
+de un nuevo stat/ACL del runner ni del run_id de esta ejecucion. No se afirma
+que reproduzca exactamente la excepcion del job anterior.
+
+El diff 38500de1 frente a e66cf474 introdujo un fallo en el propio diagnostico:
+el listener de JobExceptionOccurred intentaba escribir observations.jsonl antes
+de escribir el marcador. file_put_contents puede lanzar ErrorException por el
+handler Laravel, antes incluso de la excepcion explicita de escritura del
+harness. Ademas, la sanitizacion podia lanzar otra excepcion. Laravel captura
+una excepcion del listener en su bucle de trabajo, la pasa al reporter y puede
+salir normalmente por max-jobs=1. No llega al catch exterior de la fixture:
+por eso no se garantiza fixture_error ni un codigo distinto de cero. La ausencia
+de job_exception no demuestra ausencia de excepcion del job. Se corrige esta
+vulnerabilidad del harness; no se atribuye un defecto nuevo a produccion.
+
+Hipotesis de permisos sustentada por el orden exacto del workflow:
+la preparacion aplica grupo/setgid a storage existente; despues mkdir -p crea
+linux-operational como runner antes de umask 0007. Con umask 0022 y sin ACL
+predeterminada de escritura, la nueva carpeta queda 2755 (setgid heredado),
+UID runner y GID runtime. El worker comparte GID pero no puede crear un archivo.
+ProtectSystem=strict con ReadWritePaths=storage habilita el montaje, no concede
+permisos POSIX. No hay ajuste posterior de esa carpeta. Faltan bits/ACL efectivos
+de esa ejecucion para confirmar ese error concreto de escritura. No se amplian
+permisos: el worker deja de escribir el artefacto; lo hace el observador que
+crea y posee esa carpeta. La proxima sonda registra UID/GID/modo/ACL numerica
+y un intento inocuo de crear/eliminar un archivo desde el namespace del worker.
+
+Canal simplificado y responsabilidades:
+
+1. El listener sanitiza la excepcion original y la publica en el marcador ya
+   probado. No intenta crear observations.jsonl. Si la sanitizacion falla,
+   conserva al menos clase/origen sin mensaje crudo. No lanza errores del
+   diagnostico de vuelta a Laravel.
+2. Si falla escribir el marcador, usa una unica linea stderr prefijada
+   SOTA_JOB_EXCEPTION con el mismo JSON sanitizado. systemd-run --pipe la entrega
+   a Process; el observador acepta solo ese prefijo, nunca stdout/stderr crudo.
+3. El observador exporta la evidencia recibida antes de informar salida/fallo
+   temprano y en finally de killAndConfirm, incluso si falla una asercion o la
+   limpieza. No se ejecuta limpieza del marcador antes de conservarlo.
+4. Si falla la exportacion, devuelve false y publica SOTA_EVIDENCE_PERSIST_FAILED
+   con el registro saneado en stderr del observador, disponible en el log de
+   Actions. No reemplaza la causa original por una excepcion de escritura.
+   Si la ruta de exportacion es inaccesible no puede prometerse un JSONL alli:
+   se conserva el respaldo en el log, sin relajar las aserciones.
+5. La evidencia distingue exceptions, http_seen, processed_seen, exit_code y
+   eventos; exit cero nunca se interpreta como job correcto. Un marcador corrupto
+   o ilegible sigue causando fallo explicito, no skip ni exito.
+
+Todo queda en harness/fixtures. Sin cambios a produccion, unidades, capacidades,
+identidades, grupo runtime, montajes, autoridad, diario, perfiles ni recuperacion.
+No se toca el error opaco store_preparation_blocked ni se inventa su causa.
+
+Acreditacion local integral del canal: nueve pruebas/48 aserciones aprobadas.
+Tres escenarios nuevos ejecutan procesos PHP reales de prueba (sin arrancar
+Laravel, BD, worker nativo ni HTTP): excepcion conocida con salida cero; marcador
+inaccesible con respaldo stderr; exportacion secundaria fallida conservando la
+clase/origen y causa en stderr. Los casos previos se repiten solo porque cambiaron
+sus helpers. No acreditan POSIX/systemd/terminacion Linux. Prueba y artefactos de
+esta sonda usan datos sinteticos y no publican mensajes arbitrarios ni argumentos.
+
+Siguiente ejecucion Ubuntu minima, tras revision y publicacion autorizadas:
+
+```sh
+gh workflow run file-search-linux-operational.yml --ref fix/linux-boundary-conformance -f scope=diagnostic
+```
+
+El nuevo scope diagnostic ejecuta exclusivamente WorkerDiagnosticTest (dos
+casos, con --bail): excepcion inyectada conocida en JobProcessing del daemon
+Laravel real y retorno por job eliminado deliberadamente sin ejecutar transporte.
+Ambos conservan la frontera productiva e identidades existentes. Se verifica
+clase/archivo/linea, recepcion, exportacion ante fallo temprano, respaldo ante
+exportacion a una ruta deliberadamente invalida, salida cero y distincion entre
+processed sin HTTP y job_exception. La inyeccion es fixture, no un cambio del
+coordinador ni una prueba cientifica. Las migraciones de estos tests son solo
+stateoftheart_testing; aqui no se ejecutaron.
+
+Revisar environment.json (scope/checkout SHA), observations.jsonl y junit.xml;
+los registros incluyen diagnostic_target con permisos/ACL y capacidad efectiva
+del worker y boundary con los montajes efectivos. El respaldo de exportacion
+aparece solo como JSON sanitizado en el log de Actions. No descargar ni subir
+logs Laravel completos ni payloads. Solo tras diagnostic aprobado ejecutar
+boundary en el mismo SHA. Si falla, detenerse: no repetir boundary ni ejecutar
+blocked/scientific/full. Los automatismos main/PR y selecciones anteriores se
+conservan; full incluye naturalmente los dos casos nuevos de su directorio.
+
+Sintaxis/Pint de los PHP afectados, actionlint del workflow (sin ejecutables
+externos ShellCheck/Pyflakes), sintaxis Bash, Markdown/enlaces y diff se revisan.
+Conservar el historico anterior como evidencia, no como garantia de la version
+actual: la promesa de persistir desde el worker antes del marcador queda
+sustituida por este canal primario con exportacion independiente del observador.
+Sin staging/commit/push, AWS, migraciones fuera de testing ni trafico real.
+
+## Alineacion Ubuntu 24.04 y ejecucion unica diagnostic-boundary
+
+Se conservan integramente las nueve modificaciones de diagnostico aprobadas y
+sus nueve pruebas/48 aserciones; no se repiten porque no cambia ningun PHP.
+La ampliacion de esta entrega solo modifica workflow y documentacion existentes.
+
+Runner operativo fijado en ubuntu-24.04. La
+[imagen oficial de GitHub](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md)
+consultada documenta Ubuntu 24.04.5, systemd 255.4 y acl. Las directivas usadas
+por las unidades y fixtures existen en systemd 255 (Type=notify, watchdog,
+ReadWritePaths/ReadOnlyPaths, controles de capacidades, namespace y terminacion);
+se contrastaron con
+[systemd.service 255](https://www.freedesktop.org/software/systemd/man/255/systemd.service.html)
+y [systemd.exec 255](https://www.freedesktop.org/software/systemd/man/255/systemd.exec.html).
+No se identificaron impedimentos demostrables. La comprobacion efectiva de
+PID1/cgroup v2, permisos, directivas y funcionamiento sigue en CI; fijar la
+etiqueta no certifica equivalencia con el kernel/configuracion de EC2.
+No se atribuyen los fallos previos a Ubuntu 26.04.
+
+Se mantienen setup-php 8.3 con PCNTL/POSIX/PDO PostgreSQL, Composer v2,
+PostgreSQL 18 en contenedor (no se usa el PostgreSQL 16 preinstalado de la
+imagen), Node 22, lockfiles y parche PDF. El parche PHP efectivo y versiones
+reales se siguen cotejando en environment.json. No se instala WSL ni se cambia
+AWS. Las directivas y plazos productivos no se modifican.
+
+Nueva seleccion adicional diagnostic-boundary, sin eliminar diagnostic,
+boundary, blocked, scientific o full. En un unico job/checkout/servicio de BD,
+con una sola preparacion de dependencias y frontend, ejecuta dos invocaciones
+secuenciales con las selecciones existentes:
+
+1. diagnostic: dos casos nativos sinteticos, --bail.
+2. boundary: solo si la anterior devuelve cero, seleccion y aserciones intactas.
+
+set -euo pipefail detiene el paso ante el primer error; cada Pest conserva
+fail-on-empty/skipped/incomplete. No se ejecutan blocked/scientific/full en
+esta seleccion. Procesos PHP separados evitan compartir estado de test entre
+etapas; las migraciones de testing son secuenciales, nunca simultaneas.
+El mismo checkout se utiliza en ambas y environment.json registra su SHA.
+
+JUnit separados evitan perder la evidencia de la primera etapa:
+
+- junit-diagnostic.xml: siempre que diagnostic llegue a emitir JUnit.
+- junit-boundary.xml: solo si se inicia boundary.
+- environment.json: scope diagnostic-boundary y checkout_sha de esa ejecucion.
+- observations.jsonl: observaciones acumuladas del observador; respaldo
+  sanitizado en el log si falla su exportacion.
+
+La allowlist del artefacto agrega solo esos dos XML. Retencion de siete dias
+y upload tras fallo conservados. Los scopes individuales mantienen junit.xml;
+main/PR conservan ejecucion full automatica y filtros existentes.
+
+Validacion adicional: actionlint aprobado (sin ShellCheck/Pyflakes externos),
+Bash -n y ocho escenarios inertes de la orquestacion. Se simularon exito,
+fallo diagnostic (una invocacion, boundary no comienza), fallo boundary y los
+cinco scopes individuales. No se ejecuto PHP/Pest ni el frontend en esta prueba.
+Formatter/enlaces/documentacion y git diff --cached --check se verifican antes
+del commit autorizado. No se repiten las nueve pruebas aprobadas.
+
+Proxima ejecucion unica, despues de publicar separadamente la rama:
+
+```sh
+gh workflow run file-search-linux-operational.yml --ref fix/linux-boundary-conformance -f scope=diagnostic-boundary
+```
+
+Cotejar el futuro commit publicado con checkout_sha, ambos JUnit y observaciones.
+Si falla diagnostic, detenerse con su evidencia. Si falla boundary, recuperar
+la excepcion sanitizada que Laravel entregue al listener; no prometer recuperar
+causas internas descartadas sin previous. Las dos etapas siguen pendientes de
+Ubuntu. Esta evidencia no habilita Gemini ni certifica EC2 o cancelacion remota.

@@ -128,6 +128,8 @@ on:
         type: choice
         default: blocked
         options:
+          - diagnostic
+          - diagnostic-boundary
           - blocked
           - boundary
           - scientific
@@ -139,7 +141,7 @@ permissions:
 jobs:
   linux_operational:
     name: ${{ github.event_name == 'workflow_dispatch' && inputs.scope != 'full' && format('File Search Linux focused {0}', inputs.scope) || 'File Search Linux operational conformance' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       APP_ENV: testing
       DB_CONNECTION: pgsql
@@ -270,15 +272,28 @@ jobs:
         run: |
           mkdir -p storage/framework/testing/linux-operational
           php -r 'file_put_contents("storage/framework/testing/linux-operational/environment.json", json_encode(["sha" => getenv("GITHUB_SHA"), "run_id" => getenv("GITHUB_RUN_ID"), "run_attempt" => getenv("GITHUB_RUN_ATTEMPT"), "workflow" => getenv("GITHUB_WORKFLOW"), "workflow_ref" => getenv("GITHUB_WORKFLOW_REF"), "workflow_sha" => getenv("GITHUB_WORKFLOW_SHA"), "event" => getenv("GITHUB_EVENT_NAME"), "ref" => getenv("GITHUB_REF"), "checkout_sha" => trim(shell_exec("git rev-parse HEAD")), "systemd" => strtok(shell_exec("systemctl --version"), "\n"), "php" => PHP_VERSION, "os" => php_uname("s"), "runner_image" => getenv("ImageOS"), "runner_image_version" => getenv("ImageVersion"), "os_release" => file_get_contents("/etc/os-release"), "kernel" => php_uname("r"), "pcntl" => extension_loaded("pcntl"), "posix" => extension_loaded("posix"), "transport" => "http_fake", "linux_approved" => false, "scope" => getenv("OPERATIONAL_SCOPE")], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));'
-          case "$OPERATIONAL_SCOPE" in
-            blocked) selection=(tests/OperationalLinux/FileSearchDaemonTest.php --filter='failure-db-lock|query-db-lock|http-timeout-descendants') ;;
-            boundary) selection=(tests/Unit/SystemdWorkerPropertiesTest.php tests/OperationalLinux/WorkerInitializationTest.php tests/OperationalLinux/WorkerBoundaryTest.php --filter='initialization|missing or incomplete startup|private runtime' --bail) ;;
-            scientific) selection=(tests/OperationalLinux/ScientificDaemonTest.php) ;;
-            full) selection=(tests/OperationalLinux) ;;
-            *) exit 1 ;;
-          esac
+          set -euo pipefail
+          scopes=("$OPERATIONAL_SCOPE")
+          if [ "$OPERATIONAL_SCOPE" = diagnostic-boundary ]; then
+            scopes=(diagnostic boundary)
+          fi
           umask 0007
-          php vendor/bin/pest "${selection[@]}" --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --colors=never --log-junit=storage/framework/testing/linux-operational/junit.xml
+          for scope in "${scopes[@]}"; do
+            case "$scope" in
+              diagnostic) selection=(tests/OperationalLinux/WorkerDiagnosticTest.php --bail) ;;
+              blocked) selection=(tests/OperationalLinux/FileSearchDaemonTest.php --filter='failure-db-lock|query-db-lock|http-timeout-descendants') ;;
+              boundary) selection=(tests/Unit/SystemdWorkerPropertiesTest.php tests/OperationalLinux/WorkerInitializationTest.php tests/OperationalLinux/WorkerBoundaryTest.php --filter='initialization|missing or incomplete startup|private runtime' --bail) ;;
+              scientific) selection=(tests/OperationalLinux/ScientificDaemonTest.php) ;;
+              full) selection=(tests/OperationalLinux) ;;
+              *) exit 1 ;;
+            esac
+            junit=storage/framework/testing/linux-operational/junit.xml
+            if [ "$OPERATIONAL_SCOPE" = diagnostic-boundary ]; then
+              junit="storage/framework/testing/linux-operational/junit-$scope.xml"
+            fi
+            printf 'Operational scope: %s\n' "$scope"
+            php vendor/bin/pest "${selection[@]}" --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --colors=never --log-junit="$junit"
+          done
 
       - name: Preserve sanitized Linux observations
         if: ${{ always() && steps.linux_operational.outcome != 'skipped' }}
@@ -292,3 +307,5 @@ jobs:
             storage/framework/testing/linux-operational/environment.json
             storage/framework/testing/linux-operational/observations.jsonl
             storage/framework/testing/linux-operational/junit.xml
+            storage/framework/testing/linux-operational/junit-diagnostic.xml
+            storage/framework/testing/linux-operational/junit-boundary.xml

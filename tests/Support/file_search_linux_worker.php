@@ -50,11 +50,6 @@ $targetKind = $fixture['target_kind'] ?? 'create_store';
 $emit = static function (string $event, array $data = []) use ($marker): void {
     $bytes = json_encode(['event' => $event, 'monotonic' => hrtime(true) / 1e9,
         'wall' => microtime(true), 'pid' => getmypid(), ...$data], JSON_THROW_ON_ERROR)."\n";
-    if ($event === 'job_exception'
-        && file_put_contents(storage_path('framework/testing/linux-operational/observations.jsonl'),
-            $bytes, FILE_APPEND | LOCK_EX) !== strlen($bytes)) {
-        throw new RuntimeException('Sanitized job exception evidence unavailable.');
-    }
     if (file_put_contents($marker, $bytes, FILE_APPEND | LOCK_EX) !== strlen($bytes)) {
         throw new RuntimeException('Operational marker unavailable.');
     }
@@ -208,6 +203,33 @@ Event::listen(JobProcessing::class, static function (JobProcessing $event) use (
         'reserved_at' => $event->job->getJobRecord()->reserved_at,
         'queue_wall' => (float) now()->format('U.u'),
         'postgres_check' => DB::selectOne('show client_connection_check_interval')->client_connection_check_interval]);
+    if (str_starts_with($mode, 'diagnostic-')) {
+        $directory = storage_path('framework/testing/linux-operational');
+        $probe = $directory.'/.worker-probe-'.bin2hex(random_bytes(12));
+        try {
+            $handle = @fopen($probe, 'x');
+        } catch (Throwable) {
+            $handle = false;
+        }
+        if ($handle !== false) {
+            fclose($handle);
+            unlink($probe);
+        }
+        $acl = new Process(['getfacl', '--omit-header', '--numeric', $directory]);
+        $acl->setTimeout(3);
+        $acl->mustRun();
+        $emit('diagnostic_target', ['uid' => fileowner($directory), 'gid' => filegroup($directory),
+            'mode' => sprintf('%04o', fileperms($directory) & 07777), 'acl' => $acl->getOutput(),
+            'worker_can_create' => $handle !== false, 'worker_uid' => posix_geteuid(),
+            'worker_gid' => posix_getegid()]);
+    }
+    if ($mode === 'diagnostic-throw') {
+        throw new RuntimeException('synthetic-known-job-exception');
+    }
+    if ($mode === 'diagnostic-return') {
+        // Exercise Laravel's existing deleted-job return path without invoking transport.
+        $event->job->delete();
+    }
     if ($mode === 'before-processing-stall') {
         while (true) {
             usleep(10000);
@@ -218,11 +240,9 @@ Event::listen(JobProcessing::class, static function (JobProcessing $event) use (
     }
 });
 Event::listen(JobProcessed::class, static fn () => $emit('processed'));
-Event::listen(JobExceptionOccurred::class, static function (JobExceptionOccurred $event) use ($emit, $fixture): void {
-    $emit('job_exception', ['exception' => LinuxWorkerDiagnostics::exception($event->exception),
-        'run_id' => (int) $fixture['run_id'], 'job_id' => (int) $event->job->getJobId(),
-        'connection' => ($fixture['science'] ?? false) ? 'scientific_trial' : 'file_search_trial',
-        'transport' => 'http_fake', 'linux_approved' => false]);
+Event::listen(JobExceptionOccurred::class, static function (JobExceptionOccurred $event) use ($marker, $fixture): void {
+    LinuxWorkerDiagnostics::publish($event->exception, $marker,
+        ['run_id' => $fixture['run_id'], 'job_id' => $event->job->getJobId()]);
 });
 try {
     $result = app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator',
@@ -271,7 +291,7 @@ try {
             } else {
                 $arguments = app(FileSearchTrialWorker::class)->daemonArguments($fixture['run_id']);
             }
-            if ($mode === 'initialization') {
+            if ($mode === 'initialization' || str_starts_with($mode, 'diagnostic-')) {
                 $arguments['--max-jobs'] = 1;
             }
             if ($mode === 'incomplete-notify') {
