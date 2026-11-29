@@ -246,3 +246,15 @@ M: modificado; A: añadido; D: eliminado. Rutas relativas a la raíz del reposit
 - A `tests/Frontend/ProjectTabs.test.mjs`
 - A `tests/Frontend/ScientificInterface.test.mjs`
 - A `tests/Frontend/support/vue.mjs`
+
+## Corrección focalizada de la prueba genérica de Inicio tras CI
+
+El responsable comunicó el resultado del CI del incremento: 1667 pruebas aprobadas, una fallida, una omitida y 19128 aserciones. El único fallo era tests/Feature/ExampleTest.php: esperaba 200 en home, aunque el contrato aprobado redirige invitados a login y autenticados a dashboard. No es un defecto de la ruta productiva.
+
+Tras inspeccionar ambos archivos se elimina únicamente ExampleTest.php, que solo contenía esa expectativa antigua. DashboardTest.php permanece íntegro: verifica redirección del invitado desde dashboard, acceso autenticado al panel, redirecciones de home según sesión y aislamiento de datos por propietario. La prueba genérica no aportaba cobertura vigente adicional.
+
+Validación local exclusiva: php vendor/bin/pest tests/Feature/DashboardTest.php --compact: **3/3 y 22 aserciones**, con APP_ENV=testing, PostgreSQL stateoftheart_testing y las guardas existentes, sin peticiones HTTP inesperadas. php vendor/bin/pint --test tests/Feature/DashboardTest.php aprobado. Formato Markdown de los dos documentos afectados mediante vp fmt --write/--check; git diff --check y git diff --cached --check antes del commit local. Evidencia privada ignorada en storage/app/private/ui-ci-home-validation/.
+
+El WARN de BibliographyLegacyTest por baseline privado v1 ausente en CI sigue documentado y aceptado: no se modifica esa prueba ni se incorpora el baseline o evidencia privada. No se repite la suite completa y no se afirma un nuevo resultado general de CI. Sin cambios en rutas, código productivo, infraestructura, dependencias, migraciones, CI/CD o ciencia.
+
+Causa confirmada y selección focalizada aprobada: staging y commit local autorizados por el responsable. Mensaje: fix(tests): eliminar expectativa obsoleta de inicio. Hash comunicado en la entrega y conservado en Git/evidencia privada. Sin push, despliegue ni siguiente incremento. Gemini real permanece deshabilitado.

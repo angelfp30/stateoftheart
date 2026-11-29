@@ -2,7 +2,7 @@
 
 Actualizado: 28 de noviembre de 2026. [Fotografía anterior al refinamiento](ESTADO_ANTES_REFINAMIENTO_UI_2026_11_28.md).
 
-## Incremento aprobado para commit local
+## Incremento aprobado y confirmado localmente
 
 - Base Git: e95d3921c112a93acb7618f2d5df281ec3941b6c. UI/UX e interfaz científica MVP implementadas; refinamiento focalizado solicitado tras revisión, sin otro rediseño.
 - Nombre visible **State of the Art**; identificadores técnicos y SVG existentes conservados. Navegación Inicio, Proyectos. Autenticación y configuración en español; inicio redirige según sesión, sin landing predeterminada.
@@ -26,6 +26,8 @@ Actualizado: 28 de noviembre de 2026. [Fotografía anterior al refinamiento](EST
 - **Gemini real permanece deshabilitado**. Inicio operativo no disponible en desarrollo/producción. Simulación exclusivamente testing con guardas y HTTP fake; sin permisos ni ejecuciones reales.
 
 ## Validación y evidencia
+
+- CI comunicado por el responsable tras el commit 94981a4: 1667 aprobadas, una fallida y una omitida, 19128 aserciones. Fallo aislado: ExampleTest aún esperaba 200 en home. Se elimina por redundancia con DashboardTest, que verifica ambas redirecciones vigentes; comprobación local focalizada: 3/3 y 22 aserciones. Sin cambios productivos. WARN de BibliographyLegacyTest por baseline privado v1 ausente: limitación aceptada, sin modificaciones.
 
 - Base anterior reutilizada: 155 casos PHP / 1127 aserciones; no se repitieron. Refinamiento: una nueva regresión PHP, **1/1 y 37 aserciones**, sobre GET de estado y reutilización de generaciones.
 - Frontend afectado: **53/53**, incluidos cambio de pestaña durante carga, pendientes/inciertos, metadatos sin guardar, corpus/UUID, accesibilidad, parciales y referencias. TypeScript, lint type-aware/deny-warnings y build aprobados.
