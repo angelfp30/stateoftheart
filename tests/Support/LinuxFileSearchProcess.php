@@ -95,10 +95,12 @@ final class LinuxFileSearchProcess
         }
         if (isset($this->process)) {
             foreach (explode("\n", $this->process->getErrorOutput()) as $line) {
-                if (str_starts_with($line, 'SOTA_JOB_EXCEPTION ')) {
-                    $row = json_decode(substr($line, strlen('SOTA_JOB_EXCEPTION ')), true);
-                    if (is_array($row) && ($row['event'] ?? null) === 'job_exception') {
-                        $rows[] = $row;
+                foreach (['SOTA_JOB_EXCEPTION ' => 'job_exception', 'SOTA_BOOT_FAILURE ' => 'fixture_error'] as $prefix => $event) {
+                    if (str_starts_with($line, $prefix)) {
+                        $row = json_decode(substr($line, strlen($prefix)), true);
+                        if (is_array($row) && ($row['event'] ?? null) === $event) {
+                            $rows[] = $row;
+                        }
                     }
                 }
             }
@@ -181,7 +183,17 @@ final class LinuxFileSearchProcess
         $events = $this->events();
         $names = array_column($events, 'event');
         $exceptions = array_values(array_filter($events, fn ($row) => $row['event'] === 'job_exception'));
+        $unit = null;
+        if (PHP_OS_FAMILY === 'Linux' && isset($this->unit, $this->process) && ! $this->process->isRunning()) {
+            try {
+                $unit = $this->properties();
+            } catch (\Throwable $error) {
+                $unit = ['query_failed' => LinuxWorkerDiagnostics::exception($error)];
+            }
+        }
         $record = ['scenario' => 'worker-diagnostics', 'events' => $names, 'exceptions' => $exceptions,
+            'startup_failures' => array_values(array_filter($events, fn ($row) => $row['event'] === 'fixture_error' && isset($row['exception']))),
+            'unit_result' => $unit, 'unit_name' => isset($this->unit) ? $this->unit : null,
             'http_seen' => in_array('http', $names, true),
             'processed_seen' => in_array('processed', $names, true),
             'diagnostic_target' => $this->event('diagnostic_target'),
@@ -198,7 +210,7 @@ final class LinuxFileSearchProcess
     public function properties(): array
     {
         $show = new Process(['/usr/bin/systemctl', 'show', $this->unit, '--all', '--no-pager',
-            '--property=Result,ExecMainStatus,ActiveState,MainPID,InvocationID']);
+            '--property=Result,ExecMainStatus,ExecMainCode,ActiveState,MainPID,InvocationID']);
         $show->setTimeout(3);
         $show->mustRun();
 

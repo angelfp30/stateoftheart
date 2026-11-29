@@ -6,7 +6,7 @@ Actualizado: 29 de noviembre de 2026.
 ## Base publicada y evidencia recibida
 
 - Rama activa fix/linux-boundary-conformance; base del incremento:
-  7f8a540c60653b1495faa85cfa62717c5d222892.
+  e0d23a281d27cea2e59fa786f729869863e78a5a.
   main permanece en 15d2b39615b660048e121b6503417f216df9e892.
   Diagnostico y orquestacion aprobados para commit local, sin push.
 - Incrementos científicos 811b0d4/fa2d952 funcionalmente aprobados. No se repite
@@ -41,25 +41,24 @@ Actualizado: 29 de noviembre de 2026.
 - awaitEvent falla inmediatamente ante fixture_error terminal/salida sin evento.
   Negativos de notificación exigen la causa concreta, no solo muerte del proceso.
 
-## Rechazo documental localizado y correccion de CI
+## Primer job documental nativo aprobado; arranque cientifico pendiente
 
-- Ejecucion 46311877551/1, checkout 7f8a540 cotejado con environment.json,
-  Ubuntu 24.04.5/systemd 255. Diagnostic aprobado: 2 casos/31 aserciones.
-  Boundary: 8 aprobadas, 1 error, 6 pendientes, 38 aserciones.
-- Excepcion documental preservada: FileSearchCoordinationException,
-  store_preparation_blocked, FileSearchStoreCreation.php:85. El catch no retiene
-  previous. Recorrido de revalidacion localizado: ProjectFileLock crea su raiz
-  0700 como observador; el worker de otro UID no puede atravesarla/reabrirla.
-- Mismo impedimento en FileSearchProviderLock. Produccion no cambia. CI precrea
-  solo document-locks/file-search-locks con grupo runtime y modo 2770 antes de
-  ambos UIDs. Mismos inodes, flock, firmas, generaciones y plazos conservados.
-- Boundary ampliado para comprobar desde el worker modos/grupo/acceso de las
-  dos raices y sus .lock, junto al procesamiento documental y cientifico.
-- Diagnostico intacto: 2755 confirmado en carpeta de artefactos es suficiente
-  para su propietario observador. Worker no necesita crear observations.jsonl.
-  El unico SOTA_EVIDENCE_PERSIST_FAILED fue inducido por el test sintetico.
-- Siguiente scope exclusivamente boundary; se reutiliza diagnostic aprobado.
-  Blocked/scientific/full pendientes. Sin conformidad Linux completa ni AWS.
+- Boundary 46313447071/1, checkout e0d23a2 cotejado. Ubuntu 24.04.5/systemd 255.
+  9 aprobadas, 1 error, 5 pendientes, 115 aserciones, 20.03 s del log.
+- Dataset false de initialization securely processes one innocent native job
+  with fake HTTP: documental aprobado, 77 aserciones, 4.330450 s. Alcanza
+  boot/options/processing/http/processed/exit(0); locks 2770 y acceso comprobados.
+- Dataset true del mismo test: cientifico, 3 aserciones, 15.601106 s; sale 1
+  antes de boot. Observaciones vacias, sin excepcion ni estado de unidad.
+  No se atribuye a locks, reloj, permisos o residuos sin evidencia.
+- Lagunas localizadas: bootstrap/configuracion/fake/primer SQL fuera del catch;
+  errores fatales y resultado de la unidad no se conservaban. Correccion local
+  solo diagnostica: try desde arranque, fase y excepcion sanitizadas, shutdown
+  fatal antes de boot, respaldo stderr y resultado systemd antes de limpiar.
+- Tres pruebas preboot del entrypoint real: 29 aserciones aprobadas (sin
+  arrancar Laravel/BD). No acreditan el worker cientifico en Linux.
+- Siguiente scope boundary. No repetir diagnostic ni controles ya aprobados.
+  Blocked/scientific/full siguen pendientes; sin conformidad Linux completa.
 
 ## Validación y siguiente paso mínimo
 

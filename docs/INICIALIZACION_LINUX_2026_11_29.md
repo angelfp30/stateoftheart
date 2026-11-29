@@ -680,3 +680,100 @@ precrear app/private/document-locks y app/private/file-search-locks con grupo
 runtime y 2770 antes de FPM/worker; revisar inodes existentes de forma acotada,
 sin reemplazar locks activos ni aplicar permisos indiscriminados a datos.
 No se emiten permisos reales, no se habilita Gemini y no hay trafico real.
+
+## Boundary e0d23a2: primer documental aprobado y salida cientifica preboot
+
+Ejecucion 46313447071/intento 1, workflow_dispatch, ref de la rama temporal,
+scope boundary. environment.json coteja sha/checkout_sha/workflow_sha con
+e0d23a281d27cea2e59fa786f729869863e78a5a. Ubuntu 24.04.5, systemd 255.4,
+PHP 8.3.37. Artefactos originales conservados solo en directorio privado
+storage/app/private/linux-initialization-20261129/run-46313447071-1/.
+
+Ambos escenarios se llaman exactamente:
+initialization securely processes one innocent native job with fake HTTP.
+Dataset false: linuxConfigureFixture + linuxTrial, conexion file_search_trial,
+cola file-search-trial-RUN, 90 s, tries=1. Dataset true: integratedConfigure +
+scientificNativeFixture (integratedInput/Prepare, perfil cientifico firmado
+ficticio, reloj monotono con offset inicial, job de generacion vigente),
+conexion scientific_trial, cola scientific-trial-RUN, 150 s, tries=1. Ambos
+limitan la fixture a un job y usan HTTP fake; ninguno habilita Gemini real.
+
+El primer escenario aprobo 77 aserciones en 4.330450 s. observations contiene
+initialization:document y secuencia boot/options/processing/http/processed/exit0.
+Ambas raices de locks figuran 2770 del observador, grupo runtime y acceso del
+worker comprobados: la correccion anterior queda acreditada para el documental.
+Ocho casos unitarios previos aprobaron; no se repite su diagnostico.
+
+El segundo escenario solo alcanzo tres aserciones y fallo en 15.601106 s con
+Worker exited awaiting boot; exit=1; observed: []. Hay dos exportaciones de
+worker-diagnostics para este fallo, vacias y con exit1. No contienen excepcion,
+MainPID/InvocationID ni resultado de systemd porque options no llego a emitirse.
+Total del log: 9 aprobadas, 1 fallo, 5 pendientes, 115 aserciones, 20.03 s.
+El codigo 1 pertenece a Process/systemd-run; sin ExecMainStatus no se puede
+atribuir al PHP ni inferir timeout/OOM/permisos. Los cinco pendientes no son
+escenarios acreditados ni skips satisfechos.
+
+Diferencias previas a boot inspeccionadas: descriptor y policy cientificos,
+local/documents roots nuevos, LinuxElapsedClock y reconstruccion del fake desde
+RunFileSearch, registro HTTP fake, autoridad testing, consulta backend inicial.
+El marcador se precrea igual en ambos escenarios y cleanup del documental
+verifica muerte/cgroup antes de reiniciar fixtures; no hay evidencia de un
+recurso residual ni de permiso denegado en el segundo. Un probe aislado de
+LinuxElapsedClock/CarbonImmutable::now sin DB ni Laravel completo no reprodujo
+error, lo que no descarta interacciones del arranque cientifico. No se cambia
+el reloj ni se presenta ese probe como prueba nativa.
+
+Causa cientifica no identificable con los artefactos recibidos. Se detienen
+las correcciones de configuracion por hipotesis. La laguna diagnostica si esta
+comprobada: el try comenzaba despues de bootstrap, descriptor, configuracion,
+reloj, fake y SQL anterior a boot; un Throwable ahi iba al handler global y no
+al marcador. Los errores PHP fatales tampoco llegaban al catch. El observador
+solo exportaba las propiedades recibidas en options, no consultaba la unidad
+fallida. No se suben stdout/stderr o logs completos para resolverlo.
+
+Cambio estrictamente diagnostico y reutilizando los canales existentes:
+
+- El try existente cubre desde las guardas de entorno/bootstrap. La guarda
+  Linux/testing permanece identica; su rechazo se registra de forma segura.
+- Fases fijas permitidas: bootstrap, descriptor, configuration, scientific-clock,
+  fake-provider, http-fake, authorization, boot-query. Fallo previo a boot emite
+  fixture_error con clase/origen sanitizados y fase, sin argumentos ni secretos.
+- LinuxWorkerDiagnostics::publish reutiliza el marcador y, si falla, una linea
+  SOTA_BOOT_FAILURE por stderr. El observador acepta solo ese prefijo/JSON
+  permitido, exporta startup_failures y falla inmediatamente, sin omitir boot.
+- Shutdown previo a boot conserva solo errores PHP fatales mediante el mismo
+  serializador, con una reserva de 128 KiB liberada para el diagnostico. La
+  reserva se libera al registrar boot y no cambia ningun plazo operativo.
+  No detecta SIGKILL por si sola; el estado de systemd cubre esa distincion.
+- Al observar salida se consulta la unidad antes de cleanup: Result,
+  ExecMainStatus/ExecMainCode, MainPID/InvocationID, nombre de unidad y ActiveState. Un fallo de
+  consulta se registra sanitizado como query_failed, nunca sustituye la causa.
+  La limpieza posterior agrega evidencia sin borrar la exportacion anterior.
+- El catch despues de boot y sus tipos esperados se conservan, incluidos los
+  negativos de notificacion y codigo modificable. No cambian systemd, UID/GID,
+  permisos, locks, coordinadores, perfiles ni transporte.
+
+Validacion local nueva: 3 casos preboot/29 aserciones aprobados (1623 ms).
+Ejecutan el entrypoint real con APP_ENV=invalid-fixture, que debe rechazar
+antes de arrancar Laravel/leer dotenv/usar BD. Comprueban salida 1, clase y
+origen originales sanitizados, fase bootstrap, recepcion temprana y exportacion,
+con fallo de marcador o exportacion secundaria. El proceso observador permanece
+en APP_ENV=testing. Sin migraciones ni HTTP. No certifican Linux. Se reutilizan
+las nueve pruebas/48 aserciones anteriores y el documental nativo aprobado:
+no cambian sus condiciones ni se repiten capacidades/identidades/locks.
+Sintaxis/Pint de cinco PHP, formato/enlaces y diff se comprueban antes del commit.
+
+Proxima ejecucion minima despues de publicar separadamente la rama:
+
+```sh
+gh workflow run file-search-linux-operational.yml --ref fix/linux-boundary-conformance -f scope=boundary
+```
+
+No se repite diagnostic. Si vuelve a fallar antes de boot, recuperar
+observations.jsonl con startup_failures y unit_result, environment.json y
+junit.xml; en fallo del marcador/exportacion, revisar solo las lineas saneadas
+SOTA_BOOT_FAILURE/SOTA_EVIDENCE_PERSIST_FAILED del log de Actions. Podra entonces
+identificarse la causa concreta y corregirla; no se promete conformidad actual.
+La recuperacion sin recibo/con recibo y otros casos cientificos comparten el
+mismo arranque y quedan cubiertos por este diagnostico, sin ejecutarlos ahora.
+Main/AWS intactos, sin permisos reales, trafico Gemini o cambios cientificos.

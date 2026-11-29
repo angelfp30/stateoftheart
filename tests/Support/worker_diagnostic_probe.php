@@ -17,17 +17,21 @@ if ($argv[1] === 'emit') {
     }
     exit(0); // Deliberately mirrors daemon exit zero after a failed job.
 }
-$process = new Process([PHP_BINARY, __FILE__, 'emit', $argv[2]]);
-$process->mustRun();
+$startup = $argv[1] === 'observe-startup';
+$process = $startup
+    ? new Process([PHP_BINARY, __DIR__.'/file_search_linux_worker.php', 'unused-descriptor', 'initialization', $argv[2]],
+        env: ['APP_ENV' => 'invalid-fixture', 'GEMINI_API_KEY' => '', 'GEMINI_PROBE_ALLOW_REAL' => 'false'])
+    : new Process([PHP_BINARY, __FILE__, 'emit', $argv[2]]);
+$process->run();
 $observer = (new ReflectionClass(LinuxFileSearchProcess::class))->newInstanceWithoutConstructor();
 (new ReflectionProperty($observer, 'marker'))->setValue($observer, $argv[2]);
 (new ReflectionProperty($observer, 'process'))->setValue($observer, $process);
 $observer->evidencePath = $argv[3];
 try {
-    $observer->awaitEvent('http', failOnJobException: true);
+    $observer->awaitEvent($startup ? 'boot' : 'http', failOnJobException: true);
     throw new RuntimeException('Unexpected synthetic transport success.');
 } catch (RuntimeException $exception) {
-    echo json_encode(['observer_error' => str_starts_with($exception->getMessage(), 'Job exception awaiting http'),
-        'worker_exit' => $process->getExitCode(), 'exception' => $observer->event('job_exception')['exception'],
+    echo json_encode(['observer_error' => str_starts_with($exception->getMessage(), $startup ? 'Terminal fixture error awaiting boot' : 'Job exception awaiting http'),
+        'worker_exit' => $process->getExitCode(), 'exception' => $observer->event($startup ? 'fixture_error' : 'job_exception')['exception'],
         'http' => $observer->event('http')], JSON_THROW_ON_ERROR);
 }

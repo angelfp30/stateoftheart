@@ -85,3 +85,37 @@ test('diagnostic path retains the known exception across early failure and chann
         rmdir($root);
     }
 })->with(['none', 'marker', 'secondary']);
+
+test('preboot guard failure survives marker or export errors in the actual worker entrypoint', function (string $failure) {
+    $root = sys_get_temp_dir().'/sota-preboot-'.bin2hex(random_bytes(12));
+    mkdir($root, 0700);
+    $marker = $failure === 'marker' ? $root : $root.'/events';
+    $destination = $failure === 'secondary' ? $root : $root.'/observations';
+    try {
+        $process = new Process([PHP_BINARY, __DIR__.'/../Support/worker_diagnostic_probe.php',
+            'observe-startup', $marker, $destination], env: ['APP_ENV' => 'testing']);
+        $process->mustRun();
+        $result = json_decode($process->getOutput(), true, 32, JSON_THROW_ON_ERROR);
+        expect($result['observer_error'])->toBeTrue()->and($result['worker_exit'])->toBe(1);
+        expect($result['exception']['class'])->toBe(RuntimeException::class);
+        expect($result['exception']['file'])->toBe('tests/Support/file_search_linux_worker.php');
+        expect($result['exception']['line'])->toBeGreaterThan(0);
+        expect($result['http'])->toBeNull();
+        if ($failure === 'secondary') {
+            expect($process->getErrorOutput())->toContain('SOTA_EVIDENCE_PERSIST_FAILED ')
+                ->toContain('startup_failures')->toContain('RuntimeException');
+        } else {
+            $saved = json_decode(trim(file_get_contents($destination)), true, 32, JSON_THROW_ON_ERROR);
+            expect($saved['startup_failures'][0]['phase'])->toBe('bootstrap');
+            expect($saved['startup_failures'][0]['exception'])->toBe($result['exception']);
+            expect($saved['exceptions'])->toBe([])->and($saved['exit_code'])->toBe(1);
+        }
+    } finally {
+        foreach (['events', 'observations'] as $file) {
+            if (is_file($root.'/'.$file)) {
+                unlink($root.'/'.$file);
+            }
+        }
+        rmdir($root);
+    }
+})->with(['none', 'marker', 'secondary']);

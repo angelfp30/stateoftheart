@@ -46,7 +46,7 @@ final class LinuxWorkerDiagnostics
     }
 
     /** The established marker is primary. Never throw a diagnostic error into Laravel. */
-    public static function publish(Throwable $exception, string $marker, array $context): void
+    public static function publish(Throwable $exception, string $marker, array $context, bool $startup = false): void
     {
         try {
             $diagnostic = self::exception($exception);
@@ -55,10 +55,15 @@ final class LinuxWorkerDiagnostics
                 'message' => '[redacted: diagnostic serialization failed]',
                 'file' => self::source($exception->getFile()), 'line' => $exception->getLine()];
         }
-        $row = ['event' => 'job_exception', 'monotonic' => hrtime(true) / 1e9,
+        $row = ['event' => $startup ? 'fixture_error' : 'job_exception', 'monotonic' => hrtime(true) / 1e9,
             'wall' => microtime(true), 'pid' => getmypid(), 'exception' => $diagnostic,
             'run_id' => (int) ($context['run_id'] ?? 0), 'job_id' => (int) ($context['job_id'] ?? 0),
             'transport' => 'http_fake', 'linux_approved' => false];
+        if ($startup) {
+            $row['phase'] = in_array($context['phase'] ?? null, ['bootstrap', 'descriptor', 'configuration',
+                'scientific-clock', 'fake-provider', 'http-fake', 'authorization', 'boot-query'], true)
+                ? $context['phase'] : '[redacted]';
+        }
         $bytes = json_encode($row, JSON_THROW_ON_ERROR)."\n";
         try {
             if (@file_put_contents($marker, $bytes, FILE_APPEND | LOCK_EX) === strlen($bytes)) {
@@ -67,7 +72,7 @@ final class LinuxWorkerDiagnostics
         } catch (Throwable) {
             // The original sanitized record survives a warning converted to ErrorException.
         }
-        fwrite(STDERR, 'SOTA_JOB_EXCEPTION '.$bytes);
+        fwrite(STDERR, ($startup ? 'SOTA_BOOT_FAILURE ' : 'SOTA_JOB_EXCEPTION ').$bytes);
     }
 
     /** Observer-only export. A failure must preserve the cause through sanitized stderr. */
