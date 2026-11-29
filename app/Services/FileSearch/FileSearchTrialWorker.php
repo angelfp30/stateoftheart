@@ -4,6 +4,8 @@ namespace App\Services\FileSearch;
 
 use App\Jobs\AdvanceFileSearchPreparation;
 use App\Jobs\AdvanceScientificProcessing;
+use App\Models\RunScientificProcessing;
+use App\Services\Operations\SystemdWorkerBoundary;
 use Closure;
 
 /** Effective process context, never serialized in a job or inferred from its queue. */
@@ -25,6 +27,7 @@ final class FileSearchTrialWorker
         try {
             return $work();
         } finally {
+            app(SystemdWorkerBoundary::class)->reset();
             $this->runId = null;
             // No permission leaks into a later worker invocation in the same application.
             app()->instance(FileSearchTrial::class, new FileSearchTrial);
@@ -50,11 +53,16 @@ final class FileSearchTrialWorker
             $profile = app(FileSearchTrial::class)->scientificProfile();
             app(FileSearchTrial::class)->assertScience($profile, publication: true);
 
-            return ['connection' => 'scientific_trial', '--queue' => 'scientific-trial-'.$runId,
+            $deadline = RunScientificProcessing::query()->findOrFail($runId)->deadline_at;
+            $name = app(SystemdWorkerBoundary::class)->prepare($runId, true, $deadline);
+
+            return ['--name' => $name, 'connection' => 'scientific_trial', '--queue' => 'scientific-trial-'.$runId,
                 '--timeout' => 150, '--tries' => 1, '--sleep' => 1, '--max-time' => 3600];
         }
 
-        return ['connection' => 'file_search_trial',
+        $name = app(SystemdWorkerBoundary::class)->prepare($runId, false);
+
+        return ['--name' => $name, 'connection' => 'file_search_trial',
             '--queue' => 'file-search-trial-'.$runId, '--timeout' => 90, '--tries' => 1,
             '--sleep' => 1, '--max-time' => 10800];
     }
@@ -62,6 +70,9 @@ final class FileSearchTrialWorker
     public function assertScientificJob(AdvanceScientificProcessing $job): void
     {
         $this->assertRun($job->runId);
+        if (! app()->environment('testing')) {
+            app(SystemdWorkerBoundary::class)->assertActive();
+        }
         $profile = app(FileSearchTrial::class)->scientificProfile();
         app(FileSearchTrial::class)->assertScience($profile, publication: true);
         $queue = 'scientific-trial-'.$job->runId;
@@ -79,6 +90,9 @@ final class FileSearchTrialWorker
     public function assertJob(AdvanceFileSearchPreparation $job): void
     {
         $this->assertRun($job->runId);
+        if (! app()->environment('testing')) {
+            app(SystemdWorkerBoundary::class)->assertActive();
+        }
         $queue = 'file-search-trial-'.$job->runId;
         if ($job->timeout !== 90 || $job->tries !== 1 || $job->connection !== 'file_search_trial' || $job->queue !== $queue
             || config('queue.connections.file_search_trial') !== [

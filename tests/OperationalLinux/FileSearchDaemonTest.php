@@ -72,6 +72,7 @@ test('native 90 second timeout terminates independently of fake HTTP and databas
     $started = null;
     $rootExit = null;
     $groupExit = null;
+    $backendExit = null;
     $naturalMembers = [];
     $blockedDuringFailure = false;
     try {
@@ -96,20 +97,28 @@ test('native 90 second timeout terminates independently of fake HTTP and databas
             $blocker->table('jobs')->where('id', $started['job_id'])->lockForUpdate()->first();
         }
         if ($mode === 'http-timeout-descendants') {
+            $child = $worker->awaitEvent('descendant')['child_pid'];
+            expect(Observer::waitUntil(fn () => posix_getsid($child) === $child, 5))->toBeTrue();
             expect(Observer::waitUntil(fn () => count($worker->liveMembers()) >= 3, 5))->toBeTrue('The probe requires a real child and grandchild.');
         }
         // 90 is unchanged; five seconds is the observation/exit tolerance, below lease 105.
         // No test helper sends a signal during this window.
-        Observer::waitUntil(function () use ($worker, &$rootExit, &$groupExit): bool {
+        Observer::waitUntil(function () use ($worker, $started, &$rootExit, &$groupExit, &$backendExit): bool {
             $instant = hrtime(true) / 1e9;
-            if (! $worker->process->isRunning()) {
+            if (! $worker->rootRunning()) {
                 $rootExit ??= $instant;
             }
             if ($worker->liveMembers() === []) {
                 $groupExit ??= $instant;
             }
 
-            return $rootExit !== null && $groupExit !== null;
+            // The blocker is still held: observer cleanup must not make SQL look safe.
+            if ($rootExit !== null && $backendExit === null
+                && DB::selectOne('select count(*) as n from pg_stat_activity where pid = ?', [$started['backend_pid']])->n === 0) {
+                $backendExit = hrtime(true) / 1e9;
+            }
+
+            return $rootExit !== null && $groupExit !== null && $backendExit !== null;
         }, max(0, $started['monotonic'] + 95 - hrtime(true) / 1e9));
         $naturalMembers = $worker->members();
         $activity = DB::selectOne('select wait_event_type from pg_stat_activity where pid = ?', [$started['backend_pid']]);
@@ -118,12 +127,13 @@ test('native 90 second timeout terminates independently of fake HTTP and databas
         linuxReport($mode, [
             'root_exit_seconds' => $rootExit === null ? null : $rootExit - $started['monotonic'],
             'group_exit_seconds' => $groupExit === null ? null : $groupExit - $started['monotonic'],
+            'backend_exit_before_blocker_release_seconds' => $backendExit === null ? null : $backendExit - $started['monotonic'],
             'survivors_before_cleanup' => $naturalMembers, 'database_lock_at_deadline' => $blockedDuringFailure,
             'reservation_to_claim_seconds' => $claimed->getTimestampMs() / 1000 - $reserved->reserved_at,
             'lease_after_job_deadline_seconds' => $lease->getTimestampMs() / 1000 - $started['wall'] - 90,
             'retry_after_lease_seconds' => $reserved->reserved_at + 120 - $lease->getTimestampMs() / 1000,
             'observed_for_seconds' => $end - $started['monotonic'],
-            'external_cleanup_required' => $rootExit === null || $groupExit === null,
+            'external_cleanup_required' => $rootExit === null || $groupExit === null || $backendExit === null,
         ]);
     } finally {
         $worker?->killAndConfirm();
@@ -140,10 +150,12 @@ test('native 90 second timeout terminates independently of fake HTTP and databas
     }
     // These are conformance assertions, not expected failures or skips.
     expect($rootExit)->not->toBeNull('Native timeout did not terminate the root by 95 s; external cleanup is not evidence.')
-        ->and($groupExit)->not->toBeNull('Native timeout left executable descendants; systemd containment remains unapproved.');
+        ->and($groupExit)->not->toBeNull('Native timeout left executable descendants; systemd containment remains unapproved.')
+        ->and($backendExit)->not->toBeNull('PostgreSQL backend survived until observer cleanup; recovery remains forbidden.');
     expect($rootExit - $started['monotonic'])->toBeGreaterThanOrEqual(89)
         ->toBeLessThanOrEqual(95)
-        ->and($groupExit - $started['monotonic'])->toBeLessThanOrEqual(95);
+        ->and($groupExit - $started['monotonic'])->toBeLessThanOrEqual(95)
+        ->and($backendExit - $started['monotonic'])->toBeLessThanOrEqual(95);
     expect(config('file_search.allow_real'))->toBeFalse()->and(FileSearchTrialAuthorization::operationallyApproved())->toBeFalse();
 })->with(['http-timeout', 'failure-db-lock', 'query-db-lock', 'http-timeout-descendants']);
 

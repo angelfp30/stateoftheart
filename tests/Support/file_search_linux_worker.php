@@ -1,6 +1,9 @@
 <?php
 
+use App\Models\AnalysisRun;
 use App\Models\RunFileSearch;
+use App\Models\RunScientificProcessing;
+use App\Models\RunStage;
 use App\Services\FileSearch\FileSearchAdmission;
 use App\Services\FileSearch\FileSearchCoordinationException;
 use App\Services\FileSearch\FileSearchDocumentClock;
@@ -13,6 +16,7 @@ use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Queue\Events\WorkerStarting;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -21,6 +25,8 @@ use Illuminate\Support\Facades\Storage;
 use Symfony\Component\Process\Process;
 use Tests\Support\FileSearchQueueSimulationClock;
 use Tests\Support\FileSearchTrialFakeProvider;
+use Tests\Support\LinuxElapsedClock;
+use Tests\Support\ScientificFixtures;
 
 // Test fixture, never a production runner. Laravel owns reservation, alarm and execution.
 require dirname(__DIR__, 2).'/vendor/autoload.php';
@@ -32,8 +38,8 @@ $app->loadEnvironmentFrom('.env.testing');
 $app->make(Kernel::class)->bootstrap();
 TestingDatabaseGuard::assertSafe($app);
 if (! extension_loaded('pcntl') || ! extension_loaded('posix')
-    || posix_getpgrp() !== getmypid() || posix_getsid(0) !== getmypid()) {
-    throw new RuntimeException('An isolated Linux test session with PCNTL/POSIX is required.');
+) {
+    throw new RuntimeException('A systemd-supervised Linux process with PCNTL/POSIX is required.');
 }
 
 [$script, $descriptorPath, $mode, $marker] = $argv;
@@ -55,14 +61,17 @@ $pause = static function () use ($emit): never {
 config([
     'file_search.allow_real' => false, 'file_search.api_key' => 'synthetic-linux-key',
     'file_search.provider_project_key' => 'projects/123456789012',
-    'file_search.operational_policy' => FileSearchTrial::policy(),
+    'file_search.operational_policy' => $fixture['policy'] ?? FileSearchTrial::policy(),
     'filesystems.disks.documents.root' => $fixture['documents_root'],
     'filesystems.disks.local.root' => $fixture['local_root'],
     'cache.default' => 'array',
 ]);
 Storage::forgetDisk('documents');
 Storage::forgetDisk('local');
-if (isset($fixture['clock'])) {
+if (isset($fixture['science'])) {
+    app()->instance(FileSearchDocumentClock::class, new LinuxElapsedClock(
+        CarbonImmutable::parse($fixture['clock']), $fixture['clock_monotonic']));
+} elseif (isset($fixture['clock'])) {
     app()->instance(FileSearchDocumentClock::class, new FileSearchQueueSimulationClock(CarbonImmutable::parse($fixture['clock'])));
 }
 $provider = new FileSearchTrialFakeProvider($fixture['run_id']);
@@ -73,9 +82,9 @@ Http::fake(['https://generativelanguage.googleapis.com/*' => function ($request)
     }
     $emit('http', ['method' => $request->method()]);
     if ($mode === 'http-timeout-descendants') {
-        // A deliberately surviving child and grandchild in the worker's group.
+        // A real child and grandchild escape the session but remain inside the cgroup.
         // No helper sends a timeout signal to the worker.
-        $descendant = new Process([PHP_BINARY, __DIR__.'/file_search_linux_descendant.php']);
+        $descendant = new Process([PHP_BINARY, __DIR__.'/file_search_linux_descendant.php', 'escape']);
         $descendant->setTimeout(null);
         $descendant->start();
         $emit('descendant', ['child_pid' => $descendant->getPid()]);
@@ -84,7 +93,7 @@ Http::fake(['https://generativelanguage.googleapis.com/*' => function ($request)
     if ($mode === 'http-timeout' || $mode === 'failure-db-lock' || $mode === 'reservation-latency') {
         $pause();
     }
-    if ($mode === 'query-db-lock') {
+    if (str_starts_with($mode, 'query-db-lock')) {
         $emit('query_wait');
         DB::select('select pg_advisory_lock(77382041)');
         throw new RuntimeException('The injected database lock was unexpectedly released.');
@@ -94,7 +103,9 @@ Http::fake(['https://generativelanguage.googleapis.com/*' => function ($request)
 }]);
 $authorization = FileSearchTrialAuthorization::forTesting($fixture['prefix'].'.json',
     $fixture['public'], $fixture['hash'], $fixture['prefix'].'.jsonl');
-$emit('boot', ['group' => posix_getpgrp(), 'session' => posix_getsid(0),
+$selfStat = file_get_contents('/proc/self/stat');
+$selfFields = explode(' ', substr($selfStat, strrpos($selfStat, ')') + 2));
+$emit('boot', ['start_ticks' => $selfFields[19], 'invocation_id' => getenv('INVOCATION_ID'), 'group' => posix_getpgrp(), 'session' => posix_getsid(0),
     'pcntl' => extension_loaded('pcntl'), 'posix' => extension_loaded('posix'),
     'backend_pid' => DB::selectOne('select pg_backend_pid() as id')->id]);
 
@@ -103,11 +114,25 @@ linuxObserveCrashBoundary($targetKind, $mode, static function () use ($mode, $em
     $emit('boundary', ['boundary' => $mode]);
     $pause();
 });
+Event::listen(WorkerStarting::class, static function (WorkerStarting $event) use ($emit): void {
+    $emit('options', ['connection' => $event->connectionName, 'queue' => $event->queue,
+        'timeout' => $event->workerOptions->timeout, 'tries' => $event->workerOptions->maxTries,
+        'name' => $event->workerOptions->name]);
+});
 Event::listen(JobProcessing::class, static function (JobProcessing $event) use ($emit, $mode): void {
     $emit('processing', ['job_id' => (int) $event->job->getJobId(),
         'timeout' => $event->job->timeout(), 'attempts' => $event->job->attempts(),
         'async_signals' => pcntl_async_signals(),
-        'backend_pid' => DB::selectOne('select pg_backend_pid() as id')->id]);
+        'backend_pid' => DB::selectOne('select pg_backend_pid() as id')->id,
+        'connection' => $event->connectionName, 'queue' => $event->job->getQueue(),
+        'reserved_at' => $event->job->getJobRecord()->reserved_at,
+        'queue_wall' => (float) now()->format('U.u'),
+        'postgres_check' => DB::selectOne('show client_connection_check_interval')->client_connection_check_interval]);
+    if ($mode === 'before-processing-stall') {
+        while (true) {
+            usleep(10000);
+        }
+    }
     if ($mode === 'reservation-latency') {
         DB::select('select pg_sleep(2)');
     }
@@ -116,7 +141,7 @@ Event::listen(JobProcessed::class, static fn () => $emit('processed'));
 Event::listen(JobExceptionOccurred::class, static fn () => $emit('job_exception'));
 try {
     $result = app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator',
-        static function () use ($fixture): int {
+        static function () use ($fixture, $mode, $emit, $pause): int {
             if (($fixture['action'] ?? 'work') === 'cleanup') {
                 $p = RunFileSearch::findOrFail($fixture['run_id']);
                 app(FileSearchAdmission::class)->cleanup($p->run->project->user, $p->run_id, true, true);
@@ -124,11 +149,59 @@ try {
                 return 0;
             }
 
-            return Artisan::call('queue:work', app(FileSearchTrialWorker::class)->daemonArguments($fixture['run_id']));
+            if ($fixture['science'] ?? false) {
+                $run = AnalysisRun::findOrFail($fixture['run_id']);
+                ScientificFixtures::fake($run, static function () use ($mode, $emit, $pause) {
+                    $emit('http', ['science' => true]);
+                    if (str_starts_with($mode, 'query-db-lock')) {
+                        $emit('query_wait');
+                        DB::select('select pg_advisory_lock(77382041)');
+                    }
+                    if ($mode === 'http-timeout-descendants') {
+                        $child = new Process([PHP_BINARY, __DIR__.'/file_search_linux_descendant.php', 'escape']);
+                        $child->setTimeout(null);
+                        $child->start();
+                        $emit('descendant', ['child_pid' => $child->getPid()]);
+                    }
+                    if (in_array($mode, ['http-timeout-descendants', 'science-no-receipt'], true)) {
+                        $pause();
+                    }
+
+                    return null;
+                }, providerContract: true);
+                DB::connection()->beforeStartingTransaction(static function () use ($run, $mode, $emit, $pause): void {
+                    if ($mode !== 'science-receipt') {
+                        return;
+                    }
+                    $stage = RunStage::where('run_id', $run->id)->orderBy('position')->firstOrFail();
+                    $processing = RunScientificProcessing::findOrFail($run->id);
+                    $receipt = 'private/scientific-receipts/'.$run->id.'/'.$processing->fingerprint.'/'.$stage->id.'.enc';
+                    if (Storage::disk('local')->exists($receipt)) {
+                        $emit('receipt');
+                        $pause();
+                    }
+                });
+                $arguments = app(FileSearchTrialWorker::class)->daemonArguments($fixture['run_id'], true);
+                $arguments['--max-jobs'] = 1;
+            } else {
+                $arguments = app(FileSearchTrialWorker::class)->daemonArguments($fixture['run_id']);
+            }
+            if ($mode === 'incomplete-notify') {
+                $socket = stream_socket_client('udg://'.getenv('NOTIFY_SOCKET'));
+                fwrite($socket, 'READY=');
+                fclose($socket);
+                $pause();
+            }
+            if ($mode === 'missing-notify') {
+                putenv('NOTIFY_SOCKET');
+            }
+
+            return Artisan::call('queue:work', $arguments);
         });
     $emit('exit', ['code' => $result]);
     exit($result);
 } catch (Throwable $exception) {
-    $emit('fixture_error', ['type' => $exception instanceof FileSearchCoordinationException ? $exception->reason : get_class($exception)]);
+    $emit('fixture_error', ['type' => $exception instanceof FileSearchCoordinationException ? $exception->reason
+        : (str_starts_with($exception->getMessage(), 'worker_boundary_') ? $exception->getMessage() : get_class($exception))]);
     exit(1);
 }

@@ -1,54 +1,89 @@
 # Estado operativo de Stateoftheart
 
-Actualizado: 29 de noviembre de 2026. [Histórico del cliente científico](CLIENTE_CIENTIFICO_GEMINI_1.md), [estado previo](ESTADO_ANTES_CLIENTE_GEMINI_2026_11_28.md).
+Actualizado: 29 de noviembre de 2026.
+[Estado anterior](ESTADO_ANTES_FRONTERA_2026_11_29.md).
 
-## Base aprobada
+## Base y publicación
 
-- HEAD base del incremento 2: `811b0d40012e9d53213d36ee254d030c5dc3f917`, rama main; árbol inicialmente limpio.
-- Incremento 1 del cliente científico aprobado y cerrado por el responsable; CI del commit base exitoso, confirmado por el responsable el 29 de noviembre de 2026. Techo lógico de persistencia de **64 MiB conservado definitivamente**.
-- MVP, UI científica y bibliografía mínima aprobados. Se mantienen síntesis comparativa por ejes, separación P1–P6, propiedad y productos privados.
+- HEAD y refs/heads/main comprobados: fa2d952800200ff04d92e53b68f56e0073822f6a.
+- Incrementos 1 (811b0d4) y 2 (fa2d952) publicados y con CI funcional aprobado,
+  confirmado por el responsable. Ningún commit nuevo en esta entrega.
+- Integración fake F2.3 → C6/A → F2.4/P1–P6 → productos → limpieza/B ya
+  acreditada. No se repite completa ni se cambian funcionalidades científicas.
 
-## Incremento 2 aprobado funcionalmente y cierre local autorizado
+## Frontera externa Linux implementada para revisión
 
-- [Ensayo científico integrado Gemini](ENSAYO_CIENTIFICO_GEMINI_2.md): implementación y pruebas fake aprobadas funcionalmente por el responsable; staging y commit local autorizados, sin permiso para ejecutar ensayo auténtico.
-- Alternativa A: manifiesto firmado version=2 con perfil científico completo, operaciones, presupuestos, plazos y límites locales. RSA-SHA256, autoridad independiente, diario protegido acumulativo y contexto efectivo reutilizados.
-- Permisos documentales históricos sin version mantienen exclusivamente su significado y perfil 86/40/126, 10800 s. No se promueven mediante flags.
-- Preparación → ciencia → solo limpieza → revocado. C6 y corte A verificables preceden a wake; admisión/coordinador/unidades vigentes, sin máquina paralela.
-- Consumo científico previo al HTTP ligado a unidad persistida, petición, generación, lease y operador. Recibos duraderos se recuperan sin envío; incertidumbre y revocación no se convierten en reintento/publicación.
-- Referencia integrada: **86 documentales + 15 científicas + 40 limpieza = 141**. Reserva separada e irreversible; fórmula científica 2N+5, sin ampliar el ensayo previsto de cinco.
-- Referencia temporal: preparación 7200 s, ciencia 3600 s, limpieza **4200 s**, vigencia **15000 s**. Ajuste justificado: 40 × (80+20) + 120 = 4120 s; 3600 s no cubre esa provisión conservadora.
-- Nuevo comando local trial-input reutiliza CreateAnalysisRun normal/idempotente; trial-work amplía prepare, science-work, science-recover, products, stop y conserva cleanup/revoke/cortes. Entrada real bloqueada; UI existente permite consultar y descargar productos.
-- Conexión nativa scientific_trial, tabla jobs existente, cola por run, retry_after=210. Ciencia HTTP 10/120, job/worker 150, lease 180, deadline 3600 s. Sin cambios globales ni de tiempos documentales.
-- Pacing compartido de 20 s desde fin de respuesta, elegibilidad duradera y jobs diferidos. Retry-After restringe tiempo y no autoriza reenvío; máximo una operación bajo lock físico.
-- ScientificClient definitivo y candidato gemini-3.5-flash-lite intactos: Interactions v1, low, thinking_summaries=none, store=false, background=false. Sin prompts/schemas nuevos ni fallback.
-- Estimación local explícita ceil(bytes JSON/3), límite firmado separado; contexto File Search y total previo desconocidos. No garantiza TPM ni añade conteo remoto. Consumo informado y procedencia se conservan separadamente.
-- Comprobación final de volumen: máximos históricos desglosados cinco 217451 bytes/P6 y siete 162462 bytes/P6, márgenes 157549 y 212538 bytes. El cliente definitivo anterior conserva solo totales: máximo individual posterior no acreditado; detalle y procedencia en el informe. Sin nuevos recorridos ni cambios de límites.
-- Terminar el proceso local o cerrar HTTP no acredita cancelación remota; incertidumbre se conserva y no permite inferir limpieza segura.
-- stop exige exclusión y retiro seguro de ocupación antes de habilitar solo limpieza; revoke global y expiración bloquean nuevas limpiezas. Recursos pendientes se conservan para autorización independiente, sin excepciones ni recuperador general.
+- [Implementación, evidencia, CI e instalación futura](FRONTERA_EXTERNA_LINUX.md).
+- Conservados [diagnóstico y harness aprobados](CONFORMIDAD_LINUX_2026_11_29.md).
+- Última evidencia Linux recibida: 39/42, 1257 aserciones; B/C acreditados.
+  Sin evidencia posterior que la sustituya. Log original 30/42 conservado.
+- Tres bloqueos todavía pendientes de acreditación: failure-db-lock,
+  query-db-lock y http-timeout-descendants. No se declaran resueltos por Windows.
+- Causa común: la terminación propia de Laravel depende de PHP/SQL y mata solo
+  el PID. La frontera nueva usa systemd/cgroup y conserva el daemon nativo.
+- Protocolo READY antes de reserva, watchdog previo al pop y por job,
+  identidad unidad/run/PID/InvocationID, fallo enclavado y sin heartbeat durante
+  ejecución/fallo. Código no escribible, MAINPID sin root y cgroup sin delegación.
+- KillMode=control-group, SIGKILL, SendSIGKILL=yes, parada/abort 1 s y Restart=no.
+  No hay runner propio ni reinicio que autorice repetir transporte incierto.
+- SET client_connection_check_interval=250ms solo en sesiones operativas y
+  reconexiones del worker; candidato pendiente de medición. Baseline 0 solo testing.
+  Backend debe desaparecer antes de desbloquear al observador. Sin privilegios PG.
+- Recuperación real exige unidad detenida, cgroup vacío y backend ausente;
+  siguen vigentes exclusión física, lease, generaciones, recibos y presupuestos.
+- Discos privados con archivo 0660/directorio 0770 y grupo runtime limitado:
+  conserva usuario worker dedicado y permite interoperar con www-data. Instalación
+  de grupo, setgid, permisos existentes y diario append-only pendiente en Ubuntu.
 
-## Evidencia y validación
+## Tiempos y scientific_trial
 
-- **Un único recorrido integral satisfactorio de cinco: 1/1, 25 aserciones**, 387754 ms. Preparación, A, quince unidades hasta P6, JSON/HTML/DOCX verificados, limpieza y B.
-- Diario final del recorrido: **18 documentales + 15 científicas + 19 limpieza = 52**. Persistencia lógica científica 43236995 bytes, dentro de 64 MiB.
-- Procedencia explícita provider_contract_http_fake, simulation_only=true, scientifically_approved=false. No acredita respuesta auténtica, cuotas, costes o calidad científica.
-- Guardas/perfiles por impacto: **21/21, 95 aserciones**. PHPStan sin paralelismo: **0 errores**. Pint aplicado a PHP afectado.
-- **23 casos nuevos distintos acreditados incrementalmente**, incluido el recorrido integral; los 22 de límites cubren firma, C6, presupuestos, expiración, pacing, incertidumbre, revocación, limpieza, cola/recibos, entrada y esquema. Repeticiones dirigidas resuelven fallos de fixture; detalle exacto en el informe.
-- Regresión histórica: **30/30 documentales, 446 aserciones**, y **10/10 científicas, 62 aserciones**. No se repite el recorrido satisfactorio, validadores intactos ni suite general.
-- Frontera final sin unidad bajo permiso firmado: **1/1, 11 aserciones**, sin HTTP. Recuperación nativa anterior vigente; sin repetir el recorrido completo.
-- PHPStan final: **0 errores**; Pint, formato Markdown, enlaces y diff verificados al cierre. Sin defectos funcionales bloqueantes conocidos en el alcance fake.
-- Evidencia privada ignorada: storage/app/private/integrated-trial-*.log y integrated-trial-validation/five-summary.json. Fallos intermedios y correcciones se explican en el documento del incremento.
+- Documental: job 90, lease 105, retry_after 120, aserciones 89..95 intactas.
+- Discrepancia documentada: HTTP documental descrito como 60, pero el perfil
+  firmado existente usa 5/15 y configuración ordinaria 10/45; no se amplían.
+- Científico: database/jobs, scientific-trial-{run}, after_commit=true, tries=1;
+  conexión HTTP 10, HTTP 120, job 150, lease 180, retry_after 210, total 3600.
+- Global retry_after=90 intacto. El watchdog no renueva deadline_at al reiniciar;
+  RuntimeMaxSec limita daemon, no sustituye el plazo por job.
+- CI preparado: opciones/reserva nativas; SQL y descendientes a 150; redelivery
+  con 210 s monotónicos reales, muerte con/sin recibo, generación obsoleta,
+  publicación sin segundo transporte y plazo persistido restante al reiniciar.
+- Terminar HTTP/PHP no acredita cancelación remota. Operación incierta conserva
+  presupuesto consumido y limpieza conservadora; no se reenvía automáticamente.
 
-## Operación y pendientes externos
+## Validación por impacto
 
-- **Sin tráfico real, credenciales consultadas, permisos reales emitidos ni autoridades aprovisionadas.** Linux aprobado sigue false, pin vacío y flags reales cerrados.
-- Nueva migración acotada para authorization_ref null histórico o SHA-256 firmado; aplicada solo por pruebas en stateoftheart_testing. Desarrollo y AWS sin migrar. Sin nuevas tablas, dependencias o extensiones.
-- Nueva conexión científica requiere validación operativa posterior del daemon nativo. Sin cambios de infraestructura, AWS, systemd, workflows, permisos del sistema o despliegues.
-- failure-db-lock, query-db-lock y http-timeout-descendants siguen pendientes en la rama AWS; deberá acreditarse también scientific_trial y sus tiempos efectivos. No se investigan ni resuelven aquí.
-- La vigencia de 15000 s corresponde exclusivamente al ensayo controlado; no es tiempo esperado de procesamiento ni política definitiva de uso habitual.
-- Antes del ensayo auténtico: conformidad Linux, situación del proyecto/cuotas/costes Google, presupuesto económico, corpus exacto y autorización específica independiente; luego aprovisionamiento offline protegido y custodia A/B.
-- Corpus privado aprobado de cinco PDF intacto; expectativas científicas privadas fuera de las peticiones. No se ejecuta ensayo de siete/cincuenta.
-- Cierre aprobado con revisión de diff, exclusión de artefactos privados y commit local autorizado; sin push ni nuevo incremento funcional.
+- Windows: protocolo puro 3 pruebas/17 aserciones; regresiones focalizadas
+  PostgreSQL testing + HTTP fake 16 pruebas/207 aserciones, aprobadas.
+- Cubren ámbito/firma/entrada bloqueada, dispatch científico en proceso,
+  recuperación documental, almacenamiento privado y carga/aislamiento PDF.
+  No acreditan daemon Linux, sondeo PG, cgroup ni permisos POSIX entre usuarios.
+- PHPStan productivo nivel 7: cero errores. Verificación final de sintaxis,
+  Pint, actionlint, formato Markdown, enlaces y diff registrada en el informe.
+- CI operativo conserva full automático y workflow funcional intacto.
+  Manual: blocked → boundary → scientific; después reutilizar full del mismo SHA.
+  Full se justifica porque el nuevo lanzamiento afecta los 39 casos anteriores.
+- Cero casos operativos Linux ejecutados localmente; no hay WSL Linux utilizable.
+  Pruebas/artefactos privados ignorados, sin secretos o evidencias versionadas.
 
-## Referencias
+## EC2 y siguiente paso
 
-[Contrato documental y Linux](F2_3.md), [integración P1–P6](INTEGRACION_CIENTIFICA_2.md), [productos](DOCX_REPORTES_MVP.md), [bibliografía](BIBLIOGRAFIA_MINIMA_MVP.md), [UI existente](UI_UX_INTERFAZ_CIENTIFICA_MVP.md).
+- Sin cambios AWS. Release activa recibida 8d8f31f; workers reales inactivos.
+- Despliegue manual posterior: cinco migraciones funcionales nuevas, PHPWord/Math,
+  DOM/XML/GD/ZIP, scientific_products, frontend del SHA y parche PDF por comprobar.
+- Este incremento no añade dependencias ni migraciones. Añade unidades root-owned,
+  protocolo, usuario/grupo runtime, permisos y verificación operativa por sesión.
+- Conservados shared/.env, APP_KEY y storage. Respaldo cifrado en EC2;
+  transferencia externa y restauración pospuestas. OIDC/SSM también pospuestos.
+- Orden mínimo: revisión/publicación autorizada → CI Linux focalizado y full →
+  instalación/conformidad fake específica EC2 sobre base testing aislada →
+  revisión independiente de requisitos y autorización del ensayo real.
+- Gemini real deshabilitado, aprobación Linux false y pin vacío. No se emiten
+  permisos reales, usan credenciales, hacen peticiones o migraciones fuera de testing.
+- Entrega para revisión; sin staging, commit, push ni inicio de otro incremento.
+
+## Histórico
+
+- [Estado funcional previo](ESTADO_ANTES_LINUX_2026_11_29.md).
+- [Cliente científico 1](CLIENTE_CIENTIFICO_GEMINI_1.md).
+- [Ensayo integrado 2](ENSAYO_CIENTIFICO_GEMINI_2.md).
+- [Invariantes y evidencia Linux previa](F2_3.md).

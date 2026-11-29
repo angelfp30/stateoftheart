@@ -5,19 +5,53 @@ namespace Tests\Support;
 use RuntimeException;
 use Symfony\Component\Process\Process;
 
-/** External observer/cleanup for tests only; never enforces the measured timeout. */
+/** Test-only observer. PID 1 enforces the production boundary, not this helper. */
 final class LinuxFileSearchProcess
 {
     public readonly Process $process;
 
     private bool $cleaned = false;
 
+    public readonly string $unit;
+
+    public readonly string $cgroup;
+
     public function __construct(string $descriptor, string $mode, public readonly string $marker)
     {
-        $this->process = new Process(['setsid', PHP_BINARY, __DIR__.'/file_search_linux_worker.php', $descriptor, $mode, $marker],
-            dirname(__DIR__, 2), ['APP_ENV' => 'testing', 'DB_CONNECTION' => 'pgsql',
-                'DB_DATABASE' => 'stateoftheart_testing', 'DB_URL' => '', 'GEMINI_API_KEY' => '',
-                'GEMINI_PROBE_ALLOW_REAL' => 'false']);
+        if (PHP_OS_FAMILY !== 'Linux' || ! app()->environment('testing')) {
+            throw new RuntimeException('Disposable Linux CI only.');
+        }
+        $this->unit = 'stateoftheart-ci-'.bin2hex(random_bytes(12)).'.service';
+        $this->cgroup = '/sys/fs/cgroup/system.slice/'.$this->unit;
+        $fixture = json_decode(file_get_contents($descriptor), true, 32, JSON_THROW_ON_ERROR);
+        $science = $fixture['science'] ?? false;
+        $user = posix_getpwuid(posix_geteuid())['name'];
+        // Only a disposable GitHub runner may launch these test services.
+        // No inherited credentials are forwarded. The fixture loads .env.testing.
+        $args = ['sudo', '-n', '/usr/bin/systemd-run', '--quiet', '--wait', '--pipe',
+            '--unit='.$this->unit, '--service-type=notify',
+            '--property=User='.$user, '--property=WorkingDirectory='.dirname(__DIR__, 2),
+            '--property=NotifyAccess=main', '--property=KillMode=control-group',
+            '--property=WatchdogSec='.($science ? '150s' : '90s'),
+            '--property=WatchdogSignal=SIGKILL', '--property=KillSignal=SIGKILL',
+            '--property=FinalKillSignal=SIGKILL', '--property=SendSIGKILL=yes',
+            '--property=TimeoutStartSec=20s', '--property=TimeoutStopSec=1s',
+            '--property=TimeoutAbortSec=1s', '--property=Restart=no',
+            '--property=RuntimeMaxSec='.($science ? '3600s' : '10800s'),
+            '--property=NoNewPrivileges=yes', '--property=ProtectSystem=strict',
+            '--property=ProtectControlGroups=yes', '--property=Delegate=no',
+            '--property=CapabilityBoundingSet=',
+            '--property=ReadWritePaths='.dirname(__DIR__, 2).'/storage'];
+        $environment = ['APP_ENV' => 'testing', 'DB_CONNECTION' => 'pgsql',
+            'DB_DATABASE' => 'stateoftheart_testing', 'DB_URL' => '',
+            'DB_HOST' => '127.0.0.1', 'DB_PORT' => '5432', 'DB_USERNAME' => 'postgres',
+            'GEMINI_API_KEY' => '', 'GEMINI_PROBE_ALLOW_REAL' => 'false',
+            'STATEOFTHEART_PG_CHECK_MS' => str_contains($mode, 'no-poll') ? '0' : '250'];
+        foreach ($environment as $key => $value) {
+            $args[] = '--setenv='.$key.'='.$value;
+        }
+        $this->process = new Process([...$args, PHP_BINARY, __DIR__.'/file_search_linux_worker.php',
+            $descriptor, $mode, $marker], dirname(__DIR__, 2));
         $this->process->setTimeout(null);
         $this->process->start();
     }
@@ -74,23 +108,38 @@ final class LinuxFileSearchProcess
     /** @return list<array{pid: int, state: string, group: int}> */
     public function members(): array
     {
-        $boot = $this->event('boot');
-        if ($boot === null) {
-            return [];
-        }
         $members = [];
-        foreach (glob('/proc/[0-9]*/stat') as $path) {
-            $stat = @file_get_contents($path);
-            if ($stat === false) {
-                continue;
-            }
-            $fields = explode(' ', substr($stat, strrpos($stat, ')') + 2));
-            if ((int) $fields[2] === $boot['group']) {
-                $members[] = ['pid' => (int) basename(dirname($path)), 'state' => $fields[0], 'group' => (int) $fields[2]];
+        $paths = is_dir($this->cgroup) ? [$this->cgroup.'/cgroup.procs'] : [];
+        foreach ($paths as $path) {
+            foreach (preg_split('/\s+/', trim((string) @file_get_contents($path))) as $pid) {
+                if (! ctype_digit($pid)) {
+                    continue;
+                }
+                $stat = @file_get_contents('/proc/'.$pid.'/stat');
+                if ($stat === false) {
+                    continue;
+                }
+                $fields = explode(' ', substr($stat, strrpos($stat, ')') + 2));
+                $members[] = ['pid' => (int) $pid, 'state' => $fields[0], 'group' => (int) $fields[2]];
             }
         }
 
         return $members;
+    }
+
+    public function rootRunning(): bool
+    {
+        $boot = $this->event('boot');
+        if ($boot === null) {
+            return $this->process->isRunning();
+        }
+        $stat = @file_get_contents('/proc/'.$boot['pid'].'/stat');
+        if ($stat === false) {
+            return false;
+        }
+        $fields = explode(' ', substr($stat, strrpos($stat, ')') + 2));
+
+        return $fields[19] === $boot['start_ticks'] && ! in_array($fields[0], ['Z', 'X'], true);
     }
 
     /** Zombies are reported separately: dead, possibly not yet reaped by init. */
@@ -105,19 +154,15 @@ final class LinuxFileSearchProcess
         if ($this->cleaned) {
             return;
         }
-        $boot = $this->event('boot');
-        if ($boot !== null) {
-            if ($boot['group'] !== $boot['pid'] || $boot['session'] !== $boot['pid']
-                || $boot['group'] === posix_getpgrp()) {
-                throw new RuntimeException('Refusing to signal a non-isolated test group.');
-            }
-            posix_kill(-$boot['group'], SIGKILL);
-        } elseif ($this->process->isRunning()) {
-            $this->process->signal(SIGKILL);
+        $stop = new Process(['sudo', '-n', '/usr/bin/systemctl', 'stop', $this->unit]);
+        $stop->setTimeout(10);
+        $stop->run();
+        if (! self::waitUntil(fn () => ! $this->rootRunning() && $this->liveMembers() === [], 10)) {
+            throw new RuntimeException('Test cgroup is still executable; recovery is forbidden.');
         }
-        if (! self::waitUntil(fn () => ! $this->process->isRunning() && $this->liveMembers() === [], 10)) {
-            throw new RuntimeException('Test process group is still executable; recovery is forbidden.');
-        }
+        $reset = new Process(['sudo', '-n', '/usr/bin/systemctl', 'reset-failed', $this->unit]);
+        $reset->setTimeout(3);
+        $reset->run();
         $this->cleaned = true;
     }
 }

@@ -8,6 +8,10 @@ on:
       - '.github/workflows/file-search-linux-operational.yml'
       - '.github/actions/**'
       - 'app/Services/FileSearch/**'
+      - 'app/Services/Operations/**'
+      - 'app/Services/Analysis/**'
+      - 'app/Jobs/AdvanceScientificProcessing.php'
+      - 'ops/systemd/**'
       - 'app/Services/Analysis/AnalysisConfiguration.php'
       - 'app/Services/Documents/**'
       - 'app/Actions/*FileSearch*.php'
@@ -63,6 +67,10 @@ on:
       - '.github/workflows/file-search-linux-operational.yml'
       - '.github/actions/**'
       - 'app/Services/FileSearch/**'
+      - 'app/Services/Operations/**'
+      - 'app/Services/Analysis/**'
+      - 'app/Jobs/AdvanceScientificProcessing.php'
+      - 'ops/systemd/**'
       - 'app/Services/Analysis/AnalysisConfiguration.php'
       - 'app/Services/Documents/**'
       - 'app/Actions/*FileSearch*.php'
@@ -114,13 +122,23 @@ on:
       - '.nvmrc'
       - '.gitattributes'
   workflow_dispatch:
+    inputs:
+      scope:
+        description: 'Manual evidence scope; blocked is not full conformance'
+        type: choice
+        default: blocked
+        options:
+          - blocked
+          - boundary
+          - scientific
+          - full
 
 permissions:
   contents: read
 
 jobs:
   linux_operational:
-    name: File Search Linux operational conformance
+    name: ${{ github.event_name == 'workflow_dispatch' && inputs.scope != 'full' && format('File Search Linux focused {0}', inputs.scope) || 'File Search Linux operational conformance' }}
     runs-on: ubuntu-latest
     env:
       APP_ENV: testing
@@ -171,6 +189,7 @@ jobs:
           cp tests/testing.env.example .env.testing
           composer install --no-scripts --prefer-dist --no-interaction
           composer pdfparser:patch
+          php artisan package:discover --env=testing
           php artisan key:generate --env=testing
           npm ci
           npm run build
@@ -178,19 +197,31 @@ jobs:
       # Independent runner/database; failures remain mandatory operational evidence.
       - name: Verify Linux operational prerequisites
         run: |
-          command -v setsid
+          test "$(cat /proc/1/comm)" = systemd
+          test -f /sys/fs/cgroup/cgroup.controllers
+          command -v systemd-run
+          sudo -n systemctl show --property=Version
+          systemd-analyze verify ops/systemd/*.service
           php -r 'foreach (["pcntl_async_signals", "pcntl_alarm", "posix_kill", "posix_getpgrp", "posix_getsid"] as $f) { if (!function_exists($f)) { fwrite(STDERR, "Missing effective function: $f\n"); exit(1); } } if (PHP_OS_FAMILY !== "Linux" || PHP_SAPI !== "cli") { exit(1); }'
 
-      - name: File Search native daemon operational conformance
+      - name: File Search native daemon operational evidence
         id: linux_operational
         timeout-minutes: 40
         env:
           GEMINI_API_KEY: ""
           GEMINI_PROBE_ALLOW_REAL: "false"
+          OPERATIONAL_SCOPE: ${{ github.event_name == 'workflow_dispatch' && inputs.scope || 'full' }}
         run: |
           mkdir -p storage/framework/testing/linux-operational
-          php -r 'file_put_contents("storage/framework/testing/linux-operational/environment.json", json_encode(["sha" => getenv("GITHUB_SHA"), "run_id" => getenv("GITHUB_RUN_ID"), "php" => PHP_VERSION, "os" => php_uname("s"), "kernel" => php_uname("r"), "pcntl" => extension_loaded("pcntl"), "posix" => extension_loaded("posix"), "transport" => "http_fake", "linux_approved" => false], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));'
-          php vendor/bin/pest tests/OperationalLinux --fail-on-skipped --fail-on-incomplete --colors=never --log-junit=storage/framework/testing/linux-operational/junit.xml
+          php -r 'file_put_contents("storage/framework/testing/linux-operational/environment.json", json_encode(["sha" => getenv("GITHUB_SHA"), "run_id" => getenv("GITHUB_RUN_ID"), "php" => PHP_VERSION, "os" => php_uname("s"), "kernel" => php_uname("r"), "pcntl" => extension_loaded("pcntl"), "posix" => extension_loaded("posix"), "transport" => "http_fake", "linux_approved" => false, "scope" => getenv("OPERATIONAL_SCOPE")], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));'
+          case "$OPERATIONAL_SCOPE" in
+            blocked) selection=(tests/OperationalLinux/FileSearchDaemonTest.php --filter='failure-db-lock|query-db-lock|http-timeout-descendants') ;;
+            boundary) selection=(tests/OperationalLinux/WorkerBoundaryTest.php) ;;
+            scientific) selection=(tests/OperationalLinux/ScientificDaemonTest.php) ;;
+            full) selection=(tests/OperationalLinux) ;;
+            *) exit 1 ;;
+          esac
+          php vendor/bin/pest "${selection[@]}" --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --colors=never --log-junit=storage/framework/testing/linux-operational/junit.xml
 
       - name: Preserve sanitized Linux observations
         if: ${{ always() && steps.linux_operational.outcome != 'skipped' }}

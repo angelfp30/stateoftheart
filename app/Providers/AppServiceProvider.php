@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Services\FileSearch\FileSearchTrial;
 use App\Services\FileSearch\FileSearchTrialWorker;
+use App\Services\Operations\SystemdWorkerBoundary;
 use App\Support\TestingDatabaseGuard;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Events\CommandStarting;
@@ -24,6 +25,7 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->app->singleton(FileSearchTrial::class);
         $this->app->singleton(FileSearchTrialWorker::class);
+        $this->app->singleton(SystemdWorkerBoundary::class);
     }
 
     /**

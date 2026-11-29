@@ -1,0 +1,35 @@
+[Unit]
+Description=Stateoftheart signed science worker %i
+After=network.target postgresql.service
+[Service]
+Type=notify
+NotifyAccess=main
+User=stateoftheart-worker
+Group=stateoftheart-runtime
+WorkingDirectory=/var/www/stateoftheart/current
+EnvironmentFile=/etc/stateoftheart/science-%i.env
+Environment=STATEOFTHEART_PG_CHECK_MS=250
+ExecStart=/usr/bin/php /var/www/stateoftheart/current/artisan file-search:trial-work --operator=${TRIAL_OPERATOR} --action=science-work
+WatchdogSec=150s
+WatchdogSignal=SIGKILL
+KillMode=control-group
+KillSignal=SIGKILL
+FinalKillSignal=SIGKILL
+SendSIGKILL=yes
+TimeoutStartSec=20s
+TimeoutStopSec=1s
+TimeoutAbortSec=1s
+RuntimeMaxSec=3600s
+Restart=no
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+PrivateTmp=yes
+Delegate=no
+UMask=0007
+ReadWritePaths=/var/www/stateoftheart/shared/storage
+# Operator adds the exact protected ledger path, never an authority directory.
+# No [Install]: one-trial units are never enabled at boot.

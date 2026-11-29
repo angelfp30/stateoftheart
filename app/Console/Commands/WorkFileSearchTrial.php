@@ -12,6 +12,7 @@ use App\Services\FileSearch\FileSearchTrial;
 use App\Services\FileSearch\FileSearchTrialAuthorization;
 use App\Services\FileSearch\FileSearchTrialEvidence;
 use App\Services\FileSearch\FileSearchTrialWorker;
+use App\Services\Operations\SystemdWorkerBoundary;
 use App\Services\Products\ScientificProducts;
 use Illuminate\Console\Command;
 use Throwable;
@@ -55,6 +56,9 @@ class WorkFileSearchTrial extends Command
                     case 'science-work':
                         return $this->call('queue:work', $scope->daemonArguments($run, science: true));
                     case 'science-recover':
+                        if (! app()->environment('testing')) {
+                            SystemdWorkerBoundary::assertStopped($run, true);
+                        }
                         app(ScientificProcessing::class)->recover(1);
 
                         return self::SUCCESS;
@@ -64,10 +68,16 @@ class WorkFileSearchTrial extends Command
 
                         return self::SUCCESS;
                     case 'recover':
+                        if (! app()->environment('testing')) {
+                            SystemdWorkerBoundary::assertStopped($run, false);
+                        }
                         app(RecoverFileSearchDispatches::class)->handle(1);
 
                         return self::SUCCESS;
                     case 'stop':
+                        if (! app()->environment('testing')) {
+                            SystemdWorkerBoundary::assertStopped($run, true);
+                        }
                         $trial->stopScience($run);
 
                         return self::SUCCESS;

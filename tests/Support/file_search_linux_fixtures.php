@@ -53,7 +53,7 @@ function linuxTrial(): array
     [$authorization, $prefix, $public, $hash] = FileSearchSignedFixture::issue($manifest);
     $preparation = app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($run) {
         $arguments = app(FileSearchTrialWorker::class)->daemonArguments($run->id);
-        expect($arguments)->toBe(['connection' => 'file_search_trial', '--queue' => 'file-search-trial-'.$run->id,
+        expect($arguments)->toBe(['--name' => 'document-'.$run->id, 'connection' => 'file_search_trial', '--queue' => 'file-search-trial-'.$run->id,
             '--timeout' => 90, '--tries' => 1, '--sleep' => 1, '--max-time' => 10800])
             ->and(config('queue.connections.file_search_trial.retry_after'))->toBe(120);
 
