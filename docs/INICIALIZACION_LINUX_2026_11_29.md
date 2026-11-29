@@ -777,3 +777,88 @@ identificarse la causa concreta y corregirla; no se promete conformidad actual.
 La recuperacion sin recibo/con recibo y otros casos cientificos comparten el
 mismo arranque y quedan cubiertos por este diagnostico, sin ejecutarlos ahora.
 Main/AWS intactos, sin permisos reales, trafico Gemini o cambios cientificos.
+
+## Descriptor cientifico: evidencia a9bbf49 y correccion de la fixture
+
+Run 46314954321/1, workflow file-search-linux-operational, workflow_dispatch,
+scope boundary, rama fix/linux-boundary-conformance. environment.json coteja
+sha/checkout_sha/workflow_sha a9bbf49ce550335995ccc1d662ecd79b3c03a315.
+Ubuntu 24.04.5, systemd 255.4-1ubuntu8.19, PHP 8.3.37. Resultado recibido:
+9 aprobadas, 1 error, 5 pendientes, 115 aserciones, 13.98 s.
+
+El test initialization securely processes one innocent native job with fake HTTP
+aprueba su dataset false (documental, 77 aserciones, 1.212785 s); el dataset true
+(cientifico, 3 aserciones, 12.709140 s) falla antes de boot. observations.jsonl
+conserva ErrorException, mensaje saneado permission denied, fase descriptor,
+file_search_linux_worker.php:72, file_get_contents. No se confunde salida 1 con
+excepcion posterior al job ni se vuelve a diagnosticar capacidades/locks.
+
+Descriptor identificado por el codigo: Storage::disk('local')->path(
+'testing/signed/<UUID>.science-worker.json'), en CI bajo
+/home/runner/work/stateoftheart/stateoftheart/storage/framework/testing/disks/local/.
+El UUID concreto, stat/getfacl y namespace del worker cientifico fallido no se
+incluyen en esos artefactos; no se inventan. Identidad preparada: worker UID 1002,
+GID runtime 1001; observador runner UID/GID 1001. Los metadatos documentales no
+se presentan como una medicion del archivo cientifico.
+
+Causa sustentada: integratedConfigure usaba Storage::fake con solo throw.
+En el Laravel instalado, Storage::buildDiskConfiguration conserva de la
+configuracion original solamente throw, salvo opciones explicitas. Se perdian
+visibility/directory_visibility/permissions. FilesystemManager y Flysystem
+resuelven directorios privados a 0700 (posible bit setgid heredado: 2700).
+FileSearchSignedFixture::issue crea testing/signed recursivamente: tambien
+recrea local/testing despues de limpiar el disco. El observador protege signed
+con 2750 y el descriptor con 0640, pero no cambia testing. Sin x de grupo en ese
+antecesor, otro UID no puede leer el descriptor aunque su archivo permita r al
+grupo. La umask 0007 no anade permisos ausentes. No hay ACL de concesion runtime
+en el workflow: las ACL explicitas son solo de traversal en ancestros del
+checkout. El namespace conserva signed read-only y excepciones para diario y
+marcador; eso no concede permisos POSIX que falten ni requiere escritura del
+worker en el descriptor. La demostracion efectiva corregida queda pendiente.
+
+Correccion exclusivamente de harness: los tres fake de integratedConfigure
+conservan las opciones productivas, igual que linuxConfigureFixture. Nuevos
+archivos privados quedan 0660 y directorios privados 0770; el grupo/setgid sigue
+procediendo de la preparacion CI. No se aplica chmod historico o recursivo,
+no se cambia usuario, autoridad, controles systemd ni produccion.
+
+Recursos revisados: originales PDF en documents; ancestros testing/signed,
+descriptor documental/cientifico y sobre firmado; diario y marcador exactos;
+recibos cifrados private/scientific-receipts en local; cortes y fakes del
+proveedor; productos en scientific_products; locks compartidos ya preparados 2770. Recuperacion/redelivery/publicacion usan scientificNativeFixture y el
+mismo local_root, con APP_KEY de testing comun; no se alteran sus rutas/inodes.
+Los cinco escenarios de ScientificDaemonTest comparten integratedConfigure.
+No se ejecutan ahora ni se reenvia transporte por cambiar permisos. Los jobs
+nativos focalizados no generan DOCX: scientific_products se prepara en la
+fixture para los productos del observador; la generacion real conserva su
+ruta productiva. Los recursos protegidos mantienen 0640/2750 y los dos inodes
+escribibles 0660, sin escritura en directorio de autoridad.
+
+La instantanea options agrega fixture_inputs: ruta real, symlink, UID/GID,
+modo y acceso efectivo de lectura/escritura del worker para descriptor, sobre,
+diario, marcador, directorio firmado, su antecesor y raices documents/local.
+WorkerInitializationTest exige lectura, grupo correcto y ausencia de escritura
+en los recursos protegidos; conserva y amplifica las aserciones anteriores.
+Esos metadatos no contienen el manifiesto, claves, PDFs o contenido de recibos.
+El escenario debe completar http/processed/exit, no solo declarar permisos.
+Si falla antes de options sigue disponible el diagnostico preboot existente.
+
+Validacion Windows focalizada: nueva IntegratedRuntimeDiskTest reproduce antes
+de corregir la perdida de visibility (1 fallo/1 asercion), y despues aprueba
+1 prueba/18 aserciones sobre configuracion y escrituras nuevas en los tres
+discos. No ejecuta migraciones, solo consulta de reloj en stateoftheart_testing.
+Las ramas POSIX de esa prueba y el worker nativo no se acreditan en Windows.
+Pint y sintaxis de los cuatro PHP afectados, formato Markdown, enlaces y diff
+se comprueban antes del commit. No se repiten diagnostic, las unidades aprobadas,
+los recorridos cientificos integrales ni los 39 casos historicos.
+
+Proximo scope: boundary, en el nuevo SHA una vez publicado por el responsable.
+Recuperar environment.json/observations.jsonl/junit.xml incluso si falla;
+comparar checkout_sha y fixture_inputs, ademas de startup_failures/exceptions.
+El push a esta rama no activa full. Tras boundary aprobado, blocked y scientific,
+en ese orden y mismo SHA sin nuevos commits entre ejecuciones. Full automatico
+en main/PR permanece intacto; no hay push, PR, integracion ni cambios AWS aqui.
+
+La [ruta experimental supervisada](RUTA_EXPERIMENTAL_SUPERVISADA.md) es una
+propuesta para aprobacion independiente. No habilita la constante Linux, pin,
+credenciales, permisos reales o transporte.

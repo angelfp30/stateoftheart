@@ -63,6 +63,21 @@ test('initialization securely processes one innocent native job with fake HTTP',
             ->and($snapshot['authority_directory_writable'])->toBeFalse()
             ->and($snapshot['envelope_writable'])->toBeFalse()
             ->and($snapshot['journal_writable'])->toBeTrue();
+        foreach ($snapshot['fixture_inputs'] as $name => $input) {
+            expect($input['realpath'])->not->toBeFalse($name.' real path');
+            expect($input['symlink'])->toBeFalse($name.' fixture input');
+            expect($input['uid'])->toBe(posix_geteuid(), $name.' observer ownership');
+            expect($input['gid'])->toBe(posix_getegid(), $name.' runtime group');
+            expect($input['readable'])->toBeTrue($name.' worker read/traversal');
+            expect($input['writable'])->toBe(! in_array($name, ['descriptor', 'envelope', 'signed_directory'], true), $name.' worker write');
+            $expected = match ($name) {
+                'descriptor', 'envelope' => 0640,
+                'journal', 'marker' => 0660,
+                'signed_directory' => 0750,
+                default => 0770,
+            };
+            expect(octdec($input['mode']) & 0777)->toBe($expected, $name.' private mode');
+        }
         foreach ($snapshot['code_paths'] as $path) {
             expect($path['realpath'])->not->toBeFalse();
             expect($path['writable'])->toBeFalse('Code or ancestor writable: '.$path['path']);

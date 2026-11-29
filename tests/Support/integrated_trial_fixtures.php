@@ -29,9 +29,10 @@ use Tests\Support\ScientificFixtures;
 
 function integratedConfigure(): void
 {
-    Storage::fake('documents', ['throw' => true]);
-    Storage::fake('local', ['throw' => true]);
-    Storage::fake('scientific_products', ['throw' => true]);
+    // fake() retains only throw by default: preserve shared runtime visibility too.
+    Storage::fake('documents', [...config('filesystems.disks.documents'), 'throw' => true]);
+    Storage::fake('local', [...config('filesystems.disks.local'), 'throw' => true]);
+    Storage::fake('scientific_products', [...config('filesystems.disks.scientific_products'), 'throw' => true]);
     Bus::fake();
     Http::swap(new Factory);
     Http::preventStrayRequests();

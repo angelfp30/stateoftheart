@@ -120,7 +120,7 @@ try {
                 'writable' => is_writable($path), 'write_opened' => $opened];
         }, array_values(array_unique($paths)));
     };
-    $snapshot = static function () use ($codePaths, $descriptorPath, $fixture): array {
+    $snapshot = static function () use ($codePaths, $descriptorPath, $fixture, $marker): array {
         $unit = basename(trim(explode('0::', file_get_contents('/proc/self/cgroup'))[1]));
         $fields = ['InactiveExitTimestampMonotonic', 'User', 'Group', 'MainPID', 'InvocationID', 'ControlGroup', 'CapabilityBoundingSet',
             'AmbientCapabilities', 'NoNewPrivileges', 'NotifyAccess', 'KillMode', 'UMask',
@@ -151,7 +151,19 @@ try {
                 'files' => $files];
         }
 
-        return ['runtime_locks' => $runtimeLocks, 'groups' => posix_getgroups(), 'code_paths' => $codePaths(),
+        $inputs = [];
+        foreach (['descriptor' => $descriptorPath, 'envelope' => $fixture['prefix'].'.json',
+            'journal' => $fixture['prefix'].'.jsonl', 'marker' => $marker,
+            'signed_directory' => dirname($descriptorPath), 'signed_ancestor' => dirname($descriptorPath, 2),
+            'documents' => $fixture['documents_root'], 'local' => $fixture['local_root']] as $name => $path) {
+            clearstatcache(true, $path);
+            $inputs[$name] = ['path' => $path, 'realpath' => realpath($path), 'symlink' => is_link($path),
+                'uid' => fileowner($path), 'gid' => filegroup($path),
+                'mode' => sprintf('%04o', fileperms($path) & 07777),
+                'readable' => is_readable($path), 'writable' => is_writable($path)];
+        }
+
+        return ['fixture_inputs' => $inputs, 'runtime_locks' => $runtimeLocks, 'groups' => posix_getgroups(), 'code_paths' => $codePaths(),
             'authority_writable' => is_writable($descriptorPath),
             'envelope_writable' => is_writable($fixture['prefix'].'.json'),
             'journal_writable' => is_writable($fixture['prefix'].'.jsonl'),
