@@ -196,24 +196,59 @@ jobs:
 
       - name: Prepare separate disposable worker identity
         run: |
-          # Observer owns the checkout; the no-login worker has no sudo membership.
-          sudo useradd --no-create-home --user-group --shell /usr/sbin/nologin stateoftheart-worker
-          test "$(id -Gn stateoftheart-worker)" = stateoftheart-worker
-          # Reuse the observer's primary GID as the disposable runtime group.
-          sudo chgrp -R "$(id -g)" storage
+          set -Eeuo pipefail
+          phase=observer_identity
+          trap 'rc=$?; printf "Preparation failed: phase=%s line=%s exit=%s\n" "$phase" "$LINENO" "$rc" >&2; exit "$rc"' ERR
+          observer_uid="$(id -u)"
+          runtime_gid="$(id -g)"
+          observer_groups="$(id -G)"
+          runtime_group="$(id -gn)"
+          printf 'Observer uid=%s gid=%s groups=%s\n' "$observer_uid" "$runtime_gid" "$observer_groups"
+          test "$observer_uid" -ne 0
+          test "$runtime_gid" -ne 0
+          test "$runtime_group" != sudo
+          test "$runtime_group" != admin
+          getent group "$runtime_gid" >/dev/null
+          phase=observer_sudo
+          sudo --version
+          test "$(sudo -n /usr/bin/id -u)" = 0
+          phase=create_worker
+          # Reuse the existing observer primary GID as the disposable runtime group.
+          # Set it at creation: sudo -u needs no explicit run-as-group permission.
+          sudo -n useradd --no-create-home --gid "$runtime_gid" --shell /usr/sbin/nologin stateoftheart-worker
+          phase=verify_worker
+          test "$(id -u stateoftheart-worker)" != "$observer_uid"
+          test "$(id -u stateoftheart-worker)" -ne 0
+          test "$(id -g stateoftheart-worker)" = "$runtime_gid"
+          # Exact group set; no pipeline that hides sudo/id failures with || true.
+          test "$(id -G stateoftheart-worker)" = "$runtime_gid"
+          test "$(getent passwd stateoftheart-worker | cut -d: -f7)" = /usr/sbin/nologin
+          test "$(sudo -n -u stateoftheart-worker -- /usr/bin/id -u)" = "$(id -u stateoftheart-worker)"
+          test "$(sudo -n -u stateoftheart-worker -- /usr/bin/id -g)" = "$runtime_gid"
+          phase=runtime_permissions
+          sudo -n chgrp -R "$runtime_gid" storage
           chmod -R g+rwX,o-rwx storage
           find storage -type d -exec chmod g+s {} +
+          phase=ancestor_traversal
           # Only traversal on checkout ancestors, never write access or a recursive ACL.
+          command -v setfacl >/dev/null
           parent="$(dirname "$GITHUB_WORKSPACE")"
           while [ "$parent" != / ]; do
-            sudo setfacl -m u:stateoftheart-worker:--x "$parent"
+            sudo -n setfacl -m u:stateoftheart-worker:--x "$parent"
             parent="$(dirname "$parent")"
           done
-          test -z "$(sudo -u stateoftheart-worker id -nG | tr ' ' '\n' | grep -E '^(sudo|admin)$' || true)"
+          phase=code_permissions
+          sudo -n -u stateoftheart-worker -- /usr/bin/test ! -w "$GITHUB_WORKSPACE"
           # Follow dependency symlinks too. Refuse a worker-writable executable tree.
-          mutable="$(sudo -u stateoftheart-worker -g "$(id -gn)" find -L "$GITHUB_WORKSPACE/artisan" "$GITHUB_WORKSPACE/app" "$GITHUB_WORKSPACE/bootstrap" "$GITHUB_WORKSPACE/config" "$GITHUB_WORKSPACE/vendor" "$GITHUB_WORKSPACE/ops" "$GITHUB_WORKSPACE/tests" -writable -print -quit)"
+          mutable="$(sudo -n -u stateoftheart-worker -- find -L "$GITHUB_WORKSPACE/artisan" "$GITHUB_WORKSPACE/app" "$GITHUB_WORKSPACE/bootstrap" "$GITHUB_WORKSPACE/config" "$GITHUB_WORKSPACE/vendor" "$GITHUB_WORKSPACE/ops" "$GITHUB_WORKSPACE/tests" -writable -print -quit)"
           test -z "$mutable" || { printf 'Worker-writable code: %s\n' "$mutable"; exit 1; }
-          sudo -u stateoftheart-worker -g "$(id -gn)" test ! -w "$(command -v php)"
+          phase=php_permissions
+          sudo -n -u stateoftheart-worker -- /usr/bin/test ! -w "$(command -v php)"
+          phase=observer_preserved
+          test "$(id -u)" = "$observer_uid"
+          test "$(id -g)" = "$runtime_gid"
+          test "$(id -G)" = "$observer_groups"
+          sudo -n /usr/bin/true
 
       # Independent runner/database; failures remain mandatory operational evidence.
       - name: Verify Linux operational prerequisites
