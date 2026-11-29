@@ -40,8 +40,8 @@ test('initialization securely processes one innocent native job with fake HTTP',
         $boot = $worker->awaitEvent('boot');
         $options = $worker->awaitEvent('options');
         $processing = $worker->awaitEvent('processing');
-        $worker->awaitEvent('http');
-        $worker->awaitEvent('processed');
+        $worker->awaitEvent('http', failOnJobException: true);
+        $worker->awaitEvent('processed', failOnJobException: true);
         expect($worker->awaitEvent('exit')['code'])->toBe(0);
         expect(Observer::waitUntil(fn () => ! $worker->rootRunning() && $worker->liveMembers() === [], 10))->toBeTrue();
         expect(Observer::waitUntil(fn () => DB::selectOne('select count(*) as n from pg_stat_activity where pid = ?', [$processing['backend_pid']])->n === 0, 5))->toBeTrue();

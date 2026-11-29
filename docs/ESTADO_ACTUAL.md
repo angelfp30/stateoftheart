@@ -5,9 +5,9 @@ Actualizado: 29 de noviembre de 2026.
 
 ## Base publicada y evidencia recibida
 
-- Rama activa fix/linux-boundary-conformance, HEAD 015e791f40554d0489852df5e9715be4c7640f47.
+- Rama activa fix/linux-boundary-conformance, HEAD e66cf474145bab22080b212903dd38f4d4004c90.
   main permanece en 15d2b39615b660048e121b6503417f216df9e892.
-  Corrección de identidad CI local sin staging/commit/push.
+  Diagnostico local de job_exception sin staging/commit/push.
 - Incrementos científicos 811b0d4/fa2d952 funcionalmente aprobados. No se repite
   su integración completa ni se modifica P1–P6, prompts o modelo.
 - CI operativo recibido: 36 fallos, 16 aprobados, 871 aserciones, 940.93 s.
@@ -40,24 +40,27 @@ Actualizado: 29 de noviembre de 2026.
 - awaitEvent falla inmediatamente ante fixture_error terminal/salida sin evento.
   Negativos de notificación exigen la causa concreta, no solo muerte del proceso.
 
-## Seguimiento de inicializacion CI
+## Seguimiento boundary: excepcion previa a HTTP
 
-- Boundary comunicado: 8 aprobadas, 1 fallo, 5 pendientes, 38 aserciones, 1.09 s.
-  Fallo worker_boundary_mutable_code antes de processing. Falta artefacto nuevo
-  para cotejar checkout_sha/run/intento y stat de la primera ruta rechazada.
-- La evidencia comunicada confirma propiedad vacia omitida por consulta normal
-  y capacidades cero. Parser y deteccion terminal conservados, sin rediagnostico.
-- Fixture ejecutaba worker como runner, propietario del checkout; produccion
-  exige stateoftheart-worker separado de deploy. Control productivo conservado.
-- Correccion local: usuario sin login/sudo, GID runtime explicito, codigo
-  protegido y preflight de enlaces/acceso; autoridad solo lectura y diario con
-  escritura especifica; storage compartido/setgid solo del runner desechable.
-- Diagnostico de rutas reales/ancestros/modos/grupos y sondas de escritura real.
-  Nuevo negativo usa datos escribibles sin ejecutar codigo desde ellos.
-- Sintaxis/Pint de tres PHP y actionlint aprobados; sin pruebas de BD nuevas.
-  Aceptacion/negativo nativos pendientes de Ubuntu.
-- Proxima ejecucion exclusivamente boundary en fix/linux-boundary-conformance
-  tras revision/publicacion autorizadas; no iniciar blocked/scientific/full.
+- Nuevo adjunto: 8 aprobadas, 1 fallo, 6 pendientes, 38 aserciones, 2.47 s.
+  Artefacto recibido: checkout_sha e66cf474145bab22080b212903dd38f4d4004c90,
+  run 46306054711/intento 1, scope boundary. Ubuntu 26.04.1, systemd 259.
+- Worker documental observado alcanza processing con UID 1002/GID 1001,
+  codigo y ancestros protegidos, autoridad solo lectura, diario escribible,
+  capacidades cero, umask 0007, reserva attempts=1 y PostgreSQL check 250ms.
+  No se reproducen CapabilityBoundingSet ni mutable_code. Se conservan controles.
+- job_exception aparece 67.7 ms despues, sin HTTP; exit cero no acredita exito.
+  Clase/mensaje original ausentes. No se atribuye a permisos ni a produccion.
+- observations.jsonl no se genero: su escritura anterior era posterior al
+  exito, inalcanzable tras awaitEvent(http). El uploader ya lo incluia.
+  JUnit solo conserva el fallo del observador, no la excepcion original.
+- Diagnostico local sanitizado de excepcion/traza sin argumentos, conservado en
+  observations.jsonl. Espera temprana optativa solo para inicializacion.
+- Seis pruebas nuevas de sanitizacion/observador: 21 aserciones aprobadas en
+  Windows; no prueban Linux. Sin repetir unitarias acreditadas ni suites de BD.
+- Proxima ejecucion solo boundary tras revision/publicacion autorizadas.
+  Pendiente caso cientifico, escrituras entre UIDs y demas casos no ejecutados.
+  No iniciar blocked/scientific/full. Sin cambios AWS o transporte real.
 
 ## Validación y siguiente paso mínimo
 

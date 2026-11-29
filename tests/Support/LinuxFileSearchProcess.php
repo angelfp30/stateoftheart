@@ -109,9 +109,9 @@ final class LinuxFileSearchProcess
     }
 
     /** @return array<string, mixed> */
-    public function awaitEvent(string $event, float $seconds = 20): array
+    public function awaitEvent(string $event, float $seconds = 20, bool $failOnJobException = false): array
     {
-        if (! self::waitUntil(function () use ($event): bool {
+        if (! self::waitUntil(function () use ($event, $failOnJobException): bool {
             $error = $this->event('fixture_error');
             if ($event !== 'fixture_error' && $error !== null) {
                 throw new RuntimeException('Terminal fixture error awaiting '.$event.'; observed: '.
@@ -119,6 +119,10 @@ final class LinuxFileSearchProcess
             }
             if ($this->event($event) !== null) {
                 return true;
+            }
+            if ($failOnJobException && $this->event('job_exception') !== null) {
+                throw new RuntimeException('Job exception awaiting '.$event.'; observed: '.
+                    json_encode($this->events(), JSON_THROW_ON_ERROR));
             }
             if (! $this->process->isRunning()) {
                 // Re-read after exit to include the final complete marker row.

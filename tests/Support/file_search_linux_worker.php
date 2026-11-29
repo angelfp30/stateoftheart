@@ -27,6 +27,7 @@ use Symfony\Component\Process\Process;
 use Tests\Support\FileSearchQueueSimulationClock;
 use Tests\Support\FileSearchTrialFakeProvider;
 use Tests\Support\LinuxElapsedClock;
+use Tests\Support\LinuxWorkerDiagnostics;
 use Tests\Support\ScientificFixtures;
 
 // Test fixture, never a production runner. Laravel owns reservation, alarm and execution.
@@ -49,6 +50,11 @@ $targetKind = $fixture['target_kind'] ?? 'create_store';
 $emit = static function (string $event, array $data = []) use ($marker): void {
     $bytes = json_encode(['event' => $event, 'monotonic' => hrtime(true) / 1e9,
         'wall' => microtime(true), 'pid' => getmypid(), ...$data], JSON_THROW_ON_ERROR)."\n";
+    if ($event === 'job_exception'
+        && file_put_contents(storage_path('framework/testing/linux-operational/observations.jsonl'),
+            $bytes, FILE_APPEND | LOCK_EX) !== strlen($bytes)) {
+        throw new RuntimeException('Sanitized job exception evidence unavailable.');
+    }
     if (file_put_contents($marker, $bytes, FILE_APPEND | LOCK_EX) !== strlen($bytes)) {
         throw new RuntimeException('Operational marker unavailable.');
     }
@@ -212,7 +218,12 @@ Event::listen(JobProcessing::class, static function (JobProcessing $event) use (
     }
 });
 Event::listen(JobProcessed::class, static fn () => $emit('processed'));
-Event::listen(JobExceptionOccurred::class, static fn () => $emit('job_exception'));
+Event::listen(JobExceptionOccurred::class, static function (JobExceptionOccurred $event) use ($emit, $fixture): void {
+    $emit('job_exception', ['exception' => LinuxWorkerDiagnostics::exception($event->exception),
+        'run_id' => (int) $fixture['run_id'], 'job_id' => (int) $event->job->getJobId(),
+        'connection' => ($fixture['science'] ?? false) ? 'scientific_trial' : 'file_search_trial',
+        'transport' => 'http_fake', 'linux_approved' => false]);
+});
 try {
     $result = app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator',
         static function () use ($fixture, $mode, $emit, $pause, $snapshot): int {

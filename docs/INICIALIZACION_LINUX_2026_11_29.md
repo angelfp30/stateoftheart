@@ -285,3 +285,136 @@ no acredita terminación ni cancelación remota. AWS no requiere rediseño ni
 nuevos servicios: sigue pendiente instalar/verificar el usuario/grupo runtime,
 propietario deploy, ancestros/symlinks y autoridad/diario según diseño aprobado.
 Sin staging, commit, push, AWS, migraciones, Gemini real ni permisos reales.
+
+## Boundary: job_exception antes de HTTP
+
+Base local e66cf474145bab22080b212903dd38f4d4004c90, rama
+fix/linux-boundary-conformance. main conserva 15d2b396. El nuevo adjunto no
+incluye environment.json ni checkout_sha/run/intento; no se atribuye su checkout
+al HEAD local sin cotejo. Resultado: 8 aprobadas, 1 fallo, 6 pendientes,
+38 aserciones, 2.47 s. Copia privada ignorada:
+storage/app/private/linux-initialization-20261129/boundary-job-exception.txt.
+SHA-256 del adjunto: cc8bc8980c85faff8ae3736207d7a95f64245c663841c8fa3ff32d3dc40a2573.
+
+Evidencia directa del worker documental observado: UID 1002/GID 1001,
+stateoftheart-worker, MAINPID 3712 e InvocationID consistente, capacidades cero,
+NoNewPrivs=1, ProtectSystem=strict, KillMode=control-group y umask 0007.
+Codigo/ancestros no escribibles mediante is_writable y sondas efectivas;
+autoridad/descriptor y directorio protegidos, diario escribible. Alcanza
+file_search_trial, file-search-trial-1, processing, reserva attempts=1,
+timeout 90, async signals y PostgreSQL check 250ms. No se reproducen los dos
+rechazos anteriores. Esto no acredita el caso cientifico ni un job completado.
+
+Secuencia: boot/options/processing/job_exception/exit(0), sin HTTP. Diferencia
+processing-exception: 0.067662906 s. Exit cero corresponde al daemon, no al
+resultado del job. El harness anterior descartaba el objeto exception recibido
+en JobExceptionOccurred. Ni la clase ni el mensaje aparecen en el adjunto.
+No puede identificarse una causa de permisos ni un defecto productivo con esa
+evidencia. No se realiza ninguna correccion de permisos o produccion.
+
+Recorrido inspeccionado: AdvanceFileSearchPreparation -> assertJob/entry ->
+FileSearchStoreCreation -> revalidacion RequestFileSearchPreparation, locks y
+admision, barreras, gateway, HTTP fake. El fake no usa archivos auxiliares de
+transporte; reconstruye datos desde BD. PDF usa el disco documents, autoridad,
+diario y descriptor ya tienen rutas configuradas. No se detecto evidencia de
+un nuevo recurso inaccesible. FileSearchStoreCreation sustituye algunos errores
+internos por store_preparation_blocked sin encadenar previous; ese original no
+puede recuperarse retrospectivamente mediante un listener. Se conserva la
+proteccion productiva que evita publicar SQL/bindings/rutas privadas.
+
+Fuentes existentes: Laravel Worker entrega la excepcion al evento y luego al
+reporter; por configuracion podria quedar en storage/logs/laravel.log y, con
+tries=1 y failed driver database-uuids, en failed_jobs de la BD efimera. No se
+han recibido esas fuentes. systemd-run --pipe captura stdout/stderr en Process,
+pero el harness no los publica; el journal no garantiza contener esa salida.
+El artefacto actual permite environment.json, observations.jsonl y junit.xml:
+no incluye logs Laravel, BD ni payloads. El nuevo adjunto solo incluye marcadores.
+No se solicitan dumps de BD, logs completos, .env ni credenciales.
+
+Incremento limitado al diagnostico:
+
+- Nuevo LinuxWorkerDiagnostics: clase, archivo de codigo relativo y linea;
+  mensaje solo por razones fijas permitidas o categoria de error de filesystem.
+  Mensajes desconocidos redactados, cadenas de excepciones limitadas a tres,
+  traza hasta ocho frames sin argumentos ni objetos. Nunca SQL, payloads o
+  contenido de documentos. Un wrapper sin previous sigue siendo una limitacion.
+- job_exception conserva contexto minimo (run/job, conexion, HTTP fake) en el
+  marcador y en observations.jsonl, incluso si Laravel termina con exit cero.
+- awaitEvent permite fallo inmediato optativo ante job_exception. Solo se activa
+  al esperar http/processed en inicializacion; no cambia casos de recuperacion
+  que esperan deliberadamente excepciones. No se omiten eventos/aserciones.
+- Se conserva sin cambios el workflow, los scopes y las fixtures de recursos,
+  el control productivo, identidades, montajes, discos y todos los tiempos.
+
+Validacion local: seis pruebas focalizadas de sanitizacion y espera temprana,
+21 aserciones aprobadas. Son pruebas de datos/observador en Windows, no
+acreditacion nativa Linux. Sin BD/migraciones, sin repetir parser/capacidades,
+sin blocked, scientific o full. Sintaxis de los PHP afectados, Pint, formato
+Markdown/enlaces y git diff --check se verifican en esta entrega.
+
+Siguiente paso, despues de revision y publicacion separadamente autorizadas:
+
+```sh
+gh workflow run file-search-linux-operational.yml --ref fix/linux-boundary-conformance -f scope=boundary
+```
+
+Revisar environment.json y cotejar checkout_sha con el futuro commit publicado;
+si falla otra vez, observations.jsonl debe conservar job_exception sanitizado y
+junit.xml su fallo. Se pidieron solo esos artefactos de la ejecucion recibida
+y, si sigue disponible, el extracto saneado de la excepcion Laravel del job.
+No ejecutar otros scopes hasta aprobar boundary. Sin impacto adicional AWS,
+sin correcciones especulativas y sin conformidad Linux completa.
+
+## Artefacto recibido: ejecucion 46306054711, intento 1
+
+Actualiza la incertidumbre de identificacion indicada en la seccion anterior.
+El responsable facilito environment.json y junit.xml mediante la conversacion.
+sha, checkout_sha y workflow_sha coinciden exactamente con
+`e66cf474145bab22080b212903dd38f4d4004c90`. Workflow
+file-search-linux-operational, workflow_dispatch, scope boundary, ref
+refs/heads/fix/linux-boundary-conformance. Ubuntu 26.04.1 LTS, imagen ubuntu26
+20261122.9.1, systemd 259 (259.9-0ubuntu0.1), PHP 8.3.37 y kernel
+7.0.0-1020-azure. pcntl/posix activos, HTTP fake y linux_approved=false.
+No se equipara este runner a EC2 Ubuntu 24.04.
+
+JUnit registra nueve casos ejecutados: ocho unitarios aprobados y un error
+RuntimeException en inicializacion documental (dataset false), 38 aserciones,
+1.947465 s de tiempo JUnit. Los seis pendientes del log no son seis skips:
+JUnit indica skipped=0; --bail impidio ejecutarlos. No acredita inicializacion
+cientifica ni finalizacion satisfactoria del job documental.
+
+Ausencia de observations.jsonl explicada cotejando el codigo de ese SHA:
+la primera escritura de WorkerInitializationTest ocurre despues de http,
+processed, exit y las aserciones. El error en awaitEvent('http') impidio
+alcanzarla. Los unitarios previos no escriben observaciones y --bail impide
+los siguientes productores. El worker solo escribia job_exception sin datos
+en su marcador privado, no en observations.jsonl. El workflow ya incluia
+observations.jsonl en la allowlist y ejecutaba upload-artifact con always()
+tras este fallo. Por tanto, no hay evidencia de exclusion del uploader: el
+archivo no se genero en el recorrido ejecutado. environment.json y junit.xml
+si fueron generados y publicados. No basta precrear un archivo vacio.
+
+El contenido de error del JUnit repite el marcador del log: no incluye clase,
+mensaje ni traza de la excepcion del job. La unica traza corresponde al
+observador que esperaba HTTP. No permite recuperar la excepcion original.
+No hacen falta mas copias de estos mismos archivos ni repetir el diagnostico
+acreditado de capacidades/identidades.
+
+La correccion local ya preparada cubre esta perdida: el listener serializa
+solo el diagnostico permitido del Throwable y escribe observations.jsonl antes
+de publicar job_exception al marcador. Asi el observador no puede detectar
+ese marcador y finalizar la unidad antes de persistir el diagnostico.
+Una escritura fallida no se ignora: genera un fallo explicito del harness.
+La ruta ya esta incluida en el artefacto, sin ampliar su allowlist ni subir
+logs/payloads privados. La persistencia efectiva bajo systemd sigue pendiente
+de la proxima boundary. No se promete recuperar una causa interna que el
+codigo productivo haya descartado sin previous; se preserva fielmente la
+excepcion que Laravel entrega, con las redacciones de seguridad indicadas.
+
+Se reutilizan los seis tests/21 aserciones locales y controles estaticos ya
+aprobados: no cambia PHP ni el workflow en este seguimiento. Solo se actualiza
+documentacion y resumen privado de procedencia; no se presenta ese resumen
+como una copia original de los archivos. Estado local: siete archivos del
+incremento pendientes, indice vacio. main/AWS/produccion intactos.
+Siguiente scope exclusivamente boundary despues de revision/publicacion
+separadamente autorizadas; blocked/scientific/full permanecen pendientes.
