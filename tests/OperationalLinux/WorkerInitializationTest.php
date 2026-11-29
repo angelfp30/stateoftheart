@@ -1,0 +1,138 @@
+<?php
+
+use App\Models\RunScientificProcessing;
+use App\Services\Operations\SystemdWorkerBoundary;
+use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\DB;
+use Symfony\Component\Process\Process;
+use Tests\Support\LinuxFileSearchProcess as Observer;
+use Tests\TestCase;
+
+require_once __DIR__.'/../Support/file_search_linux_fixtures.php';
+require_once __DIR__.'/../Support/scientific_linux_fixtures.php';
+require_once __DIR__.'/../Support/private_runtime_disks.php';
+
+if (PHP_OS_FAMILY !== 'Linux') {
+    test('initialization evidence needs real Ubuntu systemd')->skip('Windows does not certify this boundary.');
+
+    return;
+}
+pest()->extend(TestCase::class)->use(DatabaseMigrations::class);
+afterEach(function () {
+    Date::setTestNow(null);
+    Carbon::setTestNow(null);
+});
+
+test('initialization securely processes one innocent native job with fake HTTP', function (bool $science) {
+    if ($science) {
+        integratedConfigure();
+        [$run, , $prefix, $descriptor] = scientificNativeFixture();
+        $runId = $run->id;
+    } else {
+        linuxConfigureFixture();
+        [$preparation, , $prefix, $descriptor] = linuxTrial();
+        $runId = $preparation->run_id;
+    }
+    $worker = new Observer($descriptor, 'initialization', $prefix.'.initialization.events');
+    try {
+        $boot = $worker->awaitEvent('boot');
+        $options = $worker->awaitEvent('options');
+        $processing = $worker->awaitEvent('processing');
+        $worker->awaitEvent('http');
+        $worker->awaitEvent('processed');
+        expect($worker->awaitEvent('exit')['code'])->toBe(0);
+        expect(Observer::waitUntil(fn () => ! $worker->rootRunning() && $worker->liveMembers() === [], 10))->toBeTrue();
+        expect(Observer::waitUntil(fn () => DB::selectOne('select count(*) as n from pg_stat_activity where pid = ?', [$processing['backend_pid']])->n === 0, 5))->toBeTrue();
+        $connection = $science ? 'scientific_trial' : 'file_search_trial';
+        $queue = ($science ? 'scientific-trial-' : 'file-search-trial-').$runId;
+        expect($options['connection'])->toBe($connection)->and($options['queue'])->toBe($queue)
+            ->and($options['timeout'])->toBe($science ? 150 : 90)->and($options['tries'])->toBe(1);
+        expect($processing['connection'])->toBe($connection)->and($processing['queue'])->toBe($queue)
+            ->and($processing['attempts'])->toBe(1);
+        $snapshot = $options['unit'];
+        SystemdWorkerBoundary::assertProperties($snapshot['all'], ['CapabilityBoundingSet' => '',
+            'AmbientCapabilities' => '', 'NoNewPrivileges' => 'yes', 'MainPID' => (string) $boot['pid'],
+            'InvocationID' => $boot['invocation_id']]);
+        expect($snapshot['name'])->toBe($worker->unit)->and($snapshot['uid'])->not->toBe(0)
+            ->and($snapshot['umask'])->toBe('0007');
+        expect($snapshot['all']['ControlGroup'])->toBe('/system.slice/'.$worker->unit);
+        expect($snapshot['process_security']['NoNewPrivs'])->toBe('1');
+        if ($snapshot['default_capability_present']) {
+            expect($snapshot['default_capability_value'])->toBe('');
+        } else {
+            expect($snapshot['default_capability_value'])->toBeNull();
+        }
+        expect(array_filter($worker->events(), fn ($event) => $event['event'] === 'http'))->toHaveCount(1);
+        if ($science) {
+            expect(RunScientificProcessing::findOrFail($runId)->requests_reserved)->toBe(1);
+        } else {
+            expect($preparation->fresh()->remote_store_name)->not->toBeNull();
+        }
+        file_put_contents(storage_path('framework/testing/linux-operational/observations.jsonl'),
+            json_encode(['scenario' => $science ? 'initialization:science' : 'initialization:document',
+                'snapshot' => $snapshot, 'processing' => true, 'completed' => true,
+                'transport' => 'http_fake', 'linux_approved' => false], JSON_THROW_ON_ERROR)."\n", FILE_APPEND | LOCK_EX);
+    } finally {
+        $worker->killAndConfirm();
+    }
+})->with([false, true]);
+
+test('initialization private disks interoperate across distinct UIDs in the runtime group', function () {
+    $previous = umask(0007);
+    $root = null;
+    $probeUnit = null;
+    try {
+        $root = privateRuntimeRoot();
+        $nobody = posix_getpwnam('nobody');
+        expect($nobody)->not->toBeFalse();
+        expect($nobody['uid'])->not->toBe(posix_geteuid());
+        $disks = [];
+        foreach (['documents', 'local', 'scientific_products'] as $name) {
+            $disk = privateRuntimeDisk($name, $root);
+            $disk->put('web/probe', 'web');
+            $disks[$name] = $disk->getConfig();
+        }
+        $descriptor = $root.'/configuration.json';
+        file_put_contents($descriptor, json_encode($disks, JSON_THROW_ON_ERROR));
+        $probeUnit = 'stateoftheart-permissions-'.bin2hex(random_bytes(12)).'.service';
+        $probe = new Process(['sudo', '-n', '/usr/bin/systemd-run', '--quiet',
+            '--wait', '--pipe', '--collect', '--service-type=exec', '--unit='.$probeUnit,
+            '--property=RuntimeMaxSec=15s', '--property=TimeoutStopSec=1s', '--property=KillMode=control-group',
+            '--property=User=nobody', '--property=Group='.(string) posix_getegid(), '--property=UMask=0007',
+            '--property=NoNewPrivileges=yes', '--property=CapabilityBoundingSet=', '--property=AmbientCapabilities=',
+            '--property=ProtectSystem=strict', '--property=ReadWritePaths='.$root, '--setenv=APP_ENV=testing',
+            PHP_BINARY, __DIR__.'/../Support/private_runtime_probe.php', $descriptor]);
+        $probe->setTimeout(20);
+        $probe->mustRun();
+        $result = json_decode(trim($probe->getOutput()), true, 32, JSON_THROW_ON_ERROR);
+        expect($result['uid'])->toBe($nobody['uid'])->and($result['gid'])->toBe(posix_getegid());
+        foreach ($disks as $name => $config) {
+            $disk = privateRuntimeDisk($name, $root);
+            expect($disk->get('web/probe'))->toBe('web-worker');
+            expect($disk->get('worker/probe'))->toBe('worker');
+            $disk->put('worker/probe', 'web-rewritten');
+            expect($disk->get('worker/probe'))->toBe('web-rewritten');
+            clearstatcache();
+            expect(fileperms($disk->path('worker/probe')) & 0777)->toBe(0660, $name.' worker file');
+            expect(filegroup($disk->path('worker/probe')))->toBe(posix_getegid());
+            expect(fileperms($disk->path('worker')) & 0777)->toBe(0770, $name.' worker directory');
+            expect(fileperms($disk->path('worker')) & 02000)->toBe(02000);
+        }
+        file_put_contents(storage_path('framework/testing/linux-operational/observations.jsonl'),
+            json_encode(['scenario' => 'initialization:runtime-group', 'distinct_uids' => true,
+                'group' => posix_getegid(), 'umask' => '0007', 'disks' => array_keys($disks),
+                'actual_php_fpm' => false, 'linux_approved' => false], JSON_THROW_ON_ERROR)."\n", FILE_APPEND | LOCK_EX);
+    } finally {
+        umask($previous);
+        if ($probeUnit !== null) {
+            $stop = new Process(['sudo', '-n', '/usr/bin/systemctl', 'stop', $probeUnit]);
+            $stop->setTimeout(5);
+            $stop->run();
+        }
+        if ($root !== null) {
+            privateRuntimeCleanup($root);
+        }
+    }
+});

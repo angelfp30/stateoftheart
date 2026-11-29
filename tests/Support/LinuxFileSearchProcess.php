@@ -2,6 +2,7 @@
 
 namespace Tests\Support;
 
+use App\Services\Operations\SystemdWorkerBoundary;
 use RuntimeException;
 use Symfony\Component\Process\Process;
 
@@ -40,7 +41,7 @@ final class LinuxFileSearchProcess
             '--property=RuntimeMaxSec='.($science ? '3600s' : '10800s'),
             '--property=NoNewPrivileges=yes', '--property=ProtectSystem=strict',
             '--property=ProtectControlGroups=yes', '--property=Delegate=no',
-            '--property=CapabilityBoundingSet=',
+            '--property=CapabilityBoundingSet=', '--property=AmbientCapabilities=', '--property=UMask=0007',
             '--property=ReadWritePaths='.dirname(__DIR__, 2).'/storage'];
         $environment = ['APP_ENV' => 'testing', 'DB_CONNECTION' => 'pgsql',
             'DB_DATABASE' => 'stateoftheart_testing', 'DB_URL' => '',
@@ -97,12 +98,42 @@ final class LinuxFileSearchProcess
     /** @return array<string, mixed> */
     public function awaitEvent(string $event, float $seconds = 20): array
     {
-        if (! self::waitUntil(fn () => $this->event($event) !== null, $seconds)) {
+        if (! self::waitUntil(function () use ($event): bool {
+            $error = $this->event('fixture_error');
+            if ($event !== 'fixture_error' && $error !== null) {
+                throw new RuntimeException('Terminal fixture error awaiting '.$event.'; observed: '.
+                    json_encode($this->events(), JSON_THROW_ON_ERROR));
+            }
+            if ($this->event($event) !== null) {
+                return true;
+            }
+            if (! $this->process->isRunning()) {
+                // Re-read after exit to include the final complete marker row.
+                if ($this->event($event) !== null) {
+                    return true;
+                }
+                throw new RuntimeException('Worker exited awaiting '.$event.'; exit='.$this->process->getExitCode().
+                    '; observed: '.json_encode($this->events(), JSON_THROW_ON_ERROR));
+            }
+
+            return false;
+        }, $seconds)) {
             throw new RuntimeException('Missing operational event: '.$event.'; observed: '.
                 json_encode($this->events(), JSON_THROW_ON_ERROR));
         }
 
         return $this->event($event);
+    }
+
+    /** @return array<string, string> */
+    public function properties(): array
+    {
+        $show = new Process(['/usr/bin/systemctl', 'show', $this->unit, '--all', '--no-pager',
+            '--property=Result,ExecMainStatus,ActiveState,MainPID,InvocationID']);
+        $show->setTimeout(3);
+        $show->mustRun();
+
+        return SystemdWorkerBoundary::parseProperties($show->getOutput());
     }
 
     /** @return list<array{pid: int, state: string, group: int}> */

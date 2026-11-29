@@ -10,6 +10,7 @@ use App\Services\FileSearch\FileSearchDocumentClock;
 use App\Services\FileSearch\FileSearchTrial;
 use App\Services\FileSearch\FileSearchTrialAuthorization;
 use App\Services\FileSearch\FileSearchTrialWorker;
+use App\Services\Operations\SystemdWorkerBoundary;
 use App\Support\TestingDatabaseGuard;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Console\Kernel;
@@ -51,6 +52,25 @@ $emit = static function (string $event, array $data = []) use ($marker): void {
     if (file_put_contents($marker, $bytes, FILE_APPEND | LOCK_EX) !== strlen($bytes)) {
         throw new RuntimeException('Operational marker unavailable.');
     }
+};
+// Diagnostic allowlist only; never publish Environment or full unit output.
+$snapshot = static function (): array {
+    $unit = basename(trim(explode('0::', file_get_contents('/proc/self/cgroup'))[1]));
+    $fields = ['InactiveExitTimestampMonotonic', 'User', 'Group', 'MainPID', 'InvocationID', 'ControlGroup', 'CapabilityBoundingSet',
+        'AmbientCapabilities', 'NoNewPrivileges', 'NotifyAccess', 'KillMode', 'UMask'];
+    $all = new Process(['/usr/bin/systemctl', 'show', $unit, '--all', '--no-pager',
+        '--property='.implode(',', $fields)]);
+    $all->setTimeout(3);
+    $all->mustRun();
+    $default = new Process(['/usr/bin/systemctl', 'show', $unit, '--no-pager']);
+    $default->setTimeout(3);
+    $default->mustRun();
+    $properties = SystemdWorkerBoundary::parseProperties($default->getOutput());
+
+    return ['name' => $unit, 'uid' => posix_geteuid(), 'gid' => posix_getegid(), 'umask' => sprintf('%04o', umask()), 'all' => SystemdWorkerBoundary::parseProperties($all->getOutput()),
+        'default_capability_present' => array_key_exists('CapabilityBoundingSet', $properties),
+        'default_capability_value' => $properties['CapabilityBoundingSet'] ?? null,
+        'process_security' => SystemdWorkerBoundary::processSecurity(file_get_contents('/proc/self/status'))];
 };
 $pause = static function () use ($emit): never {
     $emit('paused');
@@ -114,10 +134,10 @@ linuxObserveCrashBoundary($targetKind, $mode, static function () use ($mode, $em
     $emit('boundary', ['boundary' => $mode]);
     $pause();
 });
-Event::listen(WorkerStarting::class, static function (WorkerStarting $event) use ($emit): void {
+Event::listen(WorkerStarting::class, static function (WorkerStarting $event) use ($emit, $snapshot): void {
     $emit('options', ['connection' => $event->connectionName, 'queue' => $event->queue,
         'timeout' => $event->workerOptions->timeout, 'tries' => $event->workerOptions->maxTries,
-        'name' => $event->workerOptions->name]);
+        'name' => $event->workerOptions->name, 'unit' => $snapshot()]);
 });
 Event::listen(JobProcessing::class, static function (JobProcessing $event) use ($emit, $mode): void {
     $emit('processing', ['job_id' => (int) $event->job->getJobId(),
@@ -141,7 +161,7 @@ Event::listen(JobProcessed::class, static fn () => $emit('processed'));
 Event::listen(JobExceptionOccurred::class, static fn () => $emit('job_exception'));
 try {
     $result = app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator',
-        static function () use ($fixture, $mode, $emit, $pause): int {
+        static function () use ($fixture, $mode, $emit, $pause, $snapshot): int {
             if (($fixture['action'] ?? 'work') === 'cleanup') {
                 $p = RunFileSearch::findOrFail($fixture['run_id']);
                 app(FileSearchAdmission::class)->cleanup($p->run->project->user, $p->run_id, true, true);
@@ -186,9 +206,13 @@ try {
             } else {
                 $arguments = app(FileSearchTrialWorker::class)->daemonArguments($fixture['run_id']);
             }
+            if ($mode === 'initialization') {
+                $arguments['--max-jobs'] = 1;
+            }
             if ($mode === 'incomplete-notify') {
                 $socket = stream_socket_client('udg://'.getenv('NOTIFY_SOCKET'));
                 fwrite($socket, 'READY=');
+                $emit('incomplete_notify', ['unit' => $snapshot()]);
                 fclose($socket);
                 $pause();
             }

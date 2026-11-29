@@ -1,89 +1,86 @@
 # Estado operativo de Stateoftheart
 
 Actualizado: 29 de noviembre de 2026.
-[Estado anterior](ESTADO_ANTES_FRONTERA_2026_11_29.md).
+[Estado anterior](ESTADO_ANTES_INICIALIZACION_2026_11_29.md).
 
-## Base y publicación
+## Base publicada y evidencia recibida
 
-- HEAD y refs/heads/main comprobados: fa2d952800200ff04d92e53b68f56e0073822f6a.
-- Incrementos 1 (811b0d4) y 2 (fa2d952) publicados y con CI funcional aprobado,
-  confirmado por el responsable. Ningún commit nuevo en esta entrega.
-- Integración fake F2.3 → C6/A → F2.4/P1–P6 → productos → limpieza/B ya
-  acreditada. No se repite completa ni se cambian funcionalidades científicas.
+- HEAD local y refs/heads/main: 15d2b39615b660048e121b6503417f216df9e892.
+  Incremento operativo publicado, 25 archivos frente al funcional fa2d952.
+- Incrementos científicos 811b0d4/fa2d952 funcionalmente aprobados. No se repite
+  su integración completa ni se modifica P1–P6, prompts o modelo.
+- CI operativo recibido: 36 fallos, 16 aprobados, 871 aserciones, 940.93 s.
+  El adjunto no contiene SHA/run/intento ni versión systemd: no se atribuye
+  automáticamente al checkout de 15d2b39. Artefactos del fallo no disponibles aquí.
+- [Diagnóstico, cambios y acreditación inicial](INICIALIZACION_LINUX_2026_11_29.md).
 
-## Frontera externa Linux implementada para revisión
+## Dos causas comunes y corrección local para revisión
 
-- [Implementación, evidencia, CI e instalación futura](FRONTERA_EXTERNA_LINUX.md).
-- Conservados [diagnóstico y harness aprobados](CONFORMIDAD_LINUX_2026_11_29.md).
-- Última evidencia Linux recibida: 39/42, 1257 aserciones; B/C acreditados.
-  Sin evidencia posterior que la sustituya. Log original 30/42 conservado.
-- Tres bloqueos todavía pendientes de acreditación: failure-db-lock,
-  query-db-lock y http-timeout-descendants. No se declaran resueltos por Windows.
-- Causa común: la terminación propia de Laravel depende de PHP/SQL y mata solo
-  el PID. La frontera nueva usa systemd/cgroup y conserva el daemon nativo.
-- Protocolo READY antes de reserva, watchdog previo al pop y por job,
-  identidad unidad/run/PID/InvocationID, fallo enclavado y sin heartbeat durante
-  ejecución/fallo. Código no escribible, MAINPID sin root y cgroup sin delegación.
-- KillMode=control-group, SIGKILL, SendSIGKILL=yes, parada/abort 1 s y Restart=no.
-  No hay runner propio ni reinicio que autorice repetir transporte incierto.
-- SET client_connection_check_interval=250ms solo en sesiones operativas y
-  reconexiones del worker; candidato pendiente de medición. Baseline 0 solo testing.
-  Backend debe desaparecer antes de desbloquear al observador. Sin privilegios PG.
-- Recuperación real exige unidad detenida, cgroup vacío y backend ausente;
-  siguen vigentes exclusión física, lease, generaciones, recibos y presupuestos.
-- Discos privados con archivo 0660/directorio 0770 y grupo runtime limitado:
-  conserva usuario worker dedicado y permite interoperar con www-data. Instalación
-  de grupo, setgid, permisos existentes y diario append-only pendiente en Ubuntu.
+- 35 rechazos CapabilityBoundingSet anteriores al job: 28 documentales,
+  5 científicos, 2 de ciclo de vida. Esperaban processing (21) o boundary (14).
+  Rechazo a 7.479..10.195 ms tras options; no son 35 timeouts independientes.
+- show genérico omite propiedades vacías; el código rechazaba ausencia frente
+  a cadena vacía. Hipótesis sustentada por unidades/código/documentación, sin
+  salida efectiva del runner antiguo para confirmar qué valor recibió.
+- Consulta nueva --all/allowlist, parser estricto y distinción vacío/ausente;
+  error de consulta o valor inesperado sigue fallando. No se añaden capacidades.
+- CapabilityBoundingSet/AmbientCapabilities vacíos y contraste de CapInh/Bnd/
+  Eff/Prm/Amb=0, NoNewPrivs=1 sobre MAINPID e InvocationID comprobados.
+- La fixture registra presencia de la propiedad en consulta genérica y --all,
+  capacidades reales, identidad y umask; nunca publica Environment completo.
+- Storage::fake perdía mapa y visibilidad: primer disco documents afectado por
+  0644; el log no alcanza los otros dos. local productivo además carecía de
+  visibility privada. Se corrige local y explicita directory_visibility en los tres.
+- El test conserva 0660/0770 y usa adaptadores productivos nuevos/raíces únicas;
+  diagnóstico por disco, grupo y setgid. Sin chmod de archivos para aprobar.
+- Umask runtime 0007 necesaria para directorios; fixture alineada con worker y
+  drop-in FPM preparado para futura instalación autorizada. Grupo/setgid real
+  EC2 y permisos históricos siguen pendientes; no se aplican cambios en AWS.
+- awaitEvent falla inmediatamente ante fixture_error terminal/salida sin evento.
+  Negativos de notificación exigen la causa concreta, no solo muerte del proceso.
 
-## Tiempos y scientific_trial
+## Validación y siguiente paso mínimo
 
-- Documental: job 90, lease 105, retry_after 120, aserciones 89..95 intactas.
-- Discrepancia documentada: HTTP documental descrito como 60, pero el perfil
-  firmado existente usa 5/15 y configuración ordinaria 10/45; no se amplían.
-- Científico: database/jobs, scientific-trial-{run}, after_commit=true, tries=1;
-  conexión HTTP 10, HTTP 120, job 150, lease 180, retry_after 210, total 3600.
-- Global retry_after=90 intacto. El watchdog no renueva deadline_at al reiniciar;
-  RuntimeMaxSec limita daemon, no sustituye el plazo por job.
-- CI preparado: opciones/reserva nativas; SQL y descendientes a 150; redelivery
-  con 210 s monotónicos reales, muerte con/sin recibo, generación obsoleta,
-  publicación sin segundo transporte y plazo persistido restante al reiniciar.
-- Terminar HTTP/PHP no acredita cancelación remota. Operación incierta conserva
-  presupuesto consumido y limpieza conservadora; no se reenvía automáticamente.
+- Windows: 11 pruebas nuevas/53 aserciones aprobadas; parser/capacidades y
+  escritura/configuración nueva de tres discos. No certifican Linux/POSIX.
+- Regresión justificada de carga/aislamiento PDF: 4/4, 41 aserciones; solo
+  PostgreSQL stateoftheart_testing. PHPStan productivo: cero errores.
+- Sintaxis/Pint, YAML/actionlint, formato Markdown, enlaces y diff se registran
+  en el informe. No se repiten los 52 casos ni la integración científica.
+- CI Ubuntu preparado: boundary mínimo con --bail, dos daemons nativos inocuos
+  (documental/científico), capacidades efectivas, consulta vacía, negativos,
+  modos de tres discos y lectura/escritura entre UIDs distintos del mismo grupo.
+  La sonda entre UIDs no equivale a ejecutar PHP-FPM real.
+- Tras revisión y autorización separada: publicar en rama temporal sin PR;
+  Run workflow de esa rama, scope=boundary. No publicar primero a main.
+- Solo tras boundary aprobado: blocked y después scientific, mismo SHA.
+  Full conserva sus casos/automatismos de push-main y PR. Al integrar se
+  reutiliza su ejecución automática; no se duplica full manualmente.
+- CI futuro registra checkout_sha, evento/ref, workflow/run/intento, imagen
+  Ubuntu y systemd. Se coteja el checkout con el commit aprobado, no solo HEAD local.
+- Sin staging, commit, push ni ejecución CI en esta entrega.
 
-## Validación por impacto
+## Garantías y bloqueos pendientes
 
-- Windows: protocolo puro 3 pruebas/17 aserciones; regresiones focalizadas
-  PostgreSQL testing + HTTP fake 16 pruebas/207 aserciones, aprobadas.
-- Cubren ámbito/firma/entrada bloqueada, dispatch científico en proceso,
-  recuperación documental, almacenamiento privado y carga/aislamiento PDF.
-  No acreditan daemon Linux, sondeo PG, cgroup ni permisos POSIX entre usuarios.
-- PHPStan productivo nivel 7: cero errores. Verificación final de sintaxis,
-  Pint, actionlint, formato Markdown, enlaces y diff registrada en el informe.
-- CI operativo conserva full automático y workflow funcional intacto.
-  Manual: blocked → boundary → scientific; después reutilizar full del mismo SHA.
-  Full se justifica porque el nuevo lanzamiento afecta los 39 casos anteriores.
-- Cero casos operativos Linux ejecutados localmente; no hay WSL Linux utilizable.
-  Pruebas/artefactos privados ignorados, sin secretos o evidencias versionadas.
+- Tres bloqueos aún sin acreditar: failure-db-lock, query-db-lock,
+  http-timeout-descendants. Conservar salida del backend y grupo antes de
+  liberar lock del observador. No se aprueban por pruebas sin processing/boundary.
+- Documental 90/105/120 y aserciones 89..95 sin cambios. Científico HTTP 10/120,
+  job 150, lease 180, retry_after 210 y total 3600; global retry_after 90 intacto.
+- Pendientes Linux: inicio seguro efectivo, muerte nativa/cgroup/backend,
+  redelivery real, exclusión/generaciones, recibo/no recibo y plazo persistido.
+- Incertidumbre remota, consumos, firmas, recibos cifrados, limpieza conservadora,
+  protección del código/autoridad/diario y aislamiento por propietario conservados.
+- Gemini real cerrado, aprobación Linux false, sin permisos reales o credenciales.
 
-## EC2 y siguiente paso
+## EC2 e histórico
 
-- Sin cambios AWS. Release activa recibida 8d8f31f; workers reales inactivos.
-- Despliegue manual posterior: cinco migraciones funcionales nuevas, PHPWord/Math,
-  DOM/XML/GD/ZIP, scientific_products, frontend del SHA y parche PDF por comprobar.
-- Este incremento no añade dependencias ni migraciones. Añade unidades root-owned,
-  protocolo, usuario/grupo runtime, permisos y verificación operativa por sesión.
-- Conservados shared/.env, APP_KEY y storage. Respaldo cifrado en EC2;
-  transferencia externa y restauración pospuestas. OIDC/SSM también pospuestos.
-- Orden mínimo: revisión/publicación autorizada → CI Linux focalizado y full →
-  instalación/conformidad fake específica EC2 sobre base testing aislada →
-  revisión independiente de requisitos y autorización del ensayo real.
-- Gemini real deshabilitado, aprobación Linux false y pin vacío. No se emiten
-  permisos reales, usan credenciales, hacen peticiones o migraciones fuera de testing.
-- Entrega para revisión; sin staging, commit, push ni inicio de otro incremento.
-
-## Histórico
-
-- [Estado funcional previo](ESTADO_ANTES_LINUX_2026_11_29.md).
-- [Cliente científico 1](CLIENTE_CIENTIFICO_GEMINI_1.md).
-- [Ensayo integrado 2](ENSAYO_CIENTIFICO_GEMINI_2.md).
-- [Invariantes y evidencia Linux previa](F2_3.md).
+- Release activa recibida 8d8f31f, workers reales inactivos. Sin cambios AWS.
+- Conservados shared/.env, APP_KEY/storage; despliegue manual y OIDC/SSM pospuestos.
+- Siguen pendientes cinco migraciones funcionales, PHPWord/Math/extensiones,
+  disco scientific_products, grupo runtime/permisos y verificación FPM en EC2.
+- Respaldo cifrado disponible; transferencia externa/restauración pospuestas.
+- [Frontera externa previa](FRONTERA_EXTERNA_LINUX.md).
+- [Diagnóstico anterior](CONFORMIDAD_LINUX_2026_11_29.md).
+- [Ensayo funcional aprobado](ENSAYO_CIENTIFICO_GEMINI_2.md).
+- [Evidencia histórica Linux](F2_3.md).

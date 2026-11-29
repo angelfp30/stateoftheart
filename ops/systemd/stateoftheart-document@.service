@@ -23,6 +23,7 @@ RuntimeMaxSec=10800s
 Restart=no
 NoNewPrivileges=yes
 CapabilityBoundingSet=
+AmbientCapabilities=
 ProtectSystem=strict
 ProtectControlGroups=yes
 ProtectKernelTunables=yes

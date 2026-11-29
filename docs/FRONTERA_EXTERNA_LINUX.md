@@ -270,3 +270,11 @@ la habilitación independiente del ensayo real. Los tres bloqueos permanecen
 **pendientes de acreditación**, aunque su corrección candidata está implementada.
 Sin staging, commit, push, permisos reales, credenciales, tráfico proveedor,
 migraciones fuera de testing ni cambios AWS.
+
+## Corrección posterior de inicialización
+
+El CI operativo posterior falló antes de alcanzar 35 escenarios por el rechazo
+de CapabilityBoundingSet y detectó un fallo independiente de permisos. Véanse
+[diagnóstico y selección inicial actualizados](INICIALIZACION_LINUX_2026_11_29.md).
+Los resultados locales anteriores se conservan como históricos, no como
+conformidad de los escenarios que ese CI no llegó a ejecutar.

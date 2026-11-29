@@ -32,6 +32,8 @@ return [
 
         'local' => [
             'driver' => 'local',
+            'directory_visibility' => 'private',
+            'visibility' => 'private',
             'permissions' => ['file' => ['public' => 0644, 'private' => 0660],
                 'dir' => ['public' => 0755, 'private' => 0770]],
             'root' => storage_path('app/private'),
@@ -42,6 +44,7 @@ return [
 
         'documents' => [
             'driver' => 'local',
+            'directory_visibility' => 'private',
             'permissions' => ['file' => ['public' => 0644, 'private' => 0660],
                 'dir' => ['public' => 0755, 'private' => 0770]],
             'root' => storage_path('app/private/documents'),
@@ -52,6 +55,7 @@ return [
         ],
         'scientific_products' => [
             'driver' => 'local',
+            'directory_visibility' => 'private',
             'permissions' => ['file' => ['public' => 0644, 'private' => 0660],
                 'dir' => ['public' => 0755, 'private' => 0770]],
             'root' => storage_path('app/private/scientific-products'),

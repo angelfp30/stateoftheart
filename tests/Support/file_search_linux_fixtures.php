@@ -27,8 +27,8 @@ use Tests\Support\InventorySimulationClock;
 
 function linuxConfigureFixture(): void
 {
-    Storage::fake('documents', ['throw' => true]);
-    Storage::fake('local', ['throw' => true]);
+    Storage::fake('documents', [...config('filesystems.disks.documents'), 'throw' => true]);
+    Storage::fake('local', [...config('filesystems.disks.local'), 'throw' => true]);
     Http::preventStrayRequests();
     config(['file_search.simulate_trial' => true, 'file_search.simulate_store_creation' => true,
         'file_search.simulate_document_preparation' => true, 'file_search.simulate_inventory_verification' => true,

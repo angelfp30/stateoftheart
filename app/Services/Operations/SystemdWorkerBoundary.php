@@ -240,26 +240,22 @@ final class SystemdWorkerBoundary
         if ($unit !== $expected && (! app()->environment('testing') || preg_match('/\Astateoftheart-ci-[a-f0-9]{24}\.service\z/', $unit) !== 1)) {
             throw new RuntimeException('worker_boundary_unit_identity');
         }
-        $show = new Process(['/usr/bin/systemctl', 'show', $unit, '--no-pager']);
-        $show->setTimeout(3);
-        $show->mustRun();
-        $properties = [];
-        foreach (explode("\n", $show->getOutput()) as $line) {
-            if (str_contains($line, '=')) {
-                [$key, $value] = explode('=', $line, 2);
-                $properties[$key] = $value;
-            }
-        }
-        foreach (['MainPID' => (string) getmypid(), 'Type' => 'notify', 'NotifyAccess' => 'main',
+        $expectedProperties = ['MainPID' => (string) getmypid(), 'Type' => 'notify', 'NotifyAccess' => 'main',
             'KillMode' => 'control-group', 'SendSIGKILL' => 'yes', 'Restart' => 'no',
             'WatchdogSignal' => '9', 'KillSignal' => '9', 'FinalKillSignal' => '9',
             'Delegate' => 'no', 'NoNewPrivileges' => 'yes', 'ProtectControlGroups' => 'yes',
-            'ProtectSystem' => 'strict', 'CapabilityBoundingSet' => '', 'ControlGroup' => $match[1],
-            'InvocationID' => (string) getenv('INVOCATION_ID')] as $key => $value) {
-            if (($properties[$key] ?? null) !== $value) {
-                throw new RuntimeException('worker_boundary_unit_properties:'.$key);
-            }
-        }
+            'ProtectSystem' => 'strict', 'CapabilityBoundingSet' => '', 'AmbientCapabilities' => '', 'ControlGroup' => $match[1],
+            'InvocationID' => (string) getenv('INVOCATION_ID')];
+        $fields = [...array_keys($expectedProperties), 'WatchdogUSec', 'TimeoutStopUSec',
+            'TimeoutAbortUSec', 'TimeoutStartUSec', 'RuntimeMaxUSec'];
+        $show = new Process(['/usr/bin/systemctl', 'show', $unit, '--all', '--no-pager',
+            '--property='.implode(',', $fields)]);
+        $show->setTimeout(3);
+        $show->mustRun();
+        $properties = self::parseProperties($show->getOutput());
+        self::assertProperties($properties, $expectedProperties);
+        $status = file_get_contents('/proc/self/status');
+        self::processSecurity($status === false ? '' : $status);
         if (preg_match('/\A[a-f0-9]{32}\z/', (string) getenv('INVOCATION_ID')) !== 1
             || self::timeUsec($properties['WatchdogUSec'] ?? '') !== $this->seconds * 1000000
             || self::timeUsec($properties['TimeoutStopUSec'] ?? '') > 1000000
@@ -307,7 +303,7 @@ final class SystemdWorkerBoundary
             }
             $unit = $testingUnit;
         }
-        $show = new Process(['/usr/bin/systemctl', 'show', $unit, '--no-pager',
+        $show = new Process(['/usr/bin/systemctl', 'show', $unit, '--all', '--no-pager',
             '--property=LoadState,ActiveState,MainPID,ControlGroup']);
         $show->setTimeout(3);
         $show->run();
@@ -335,6 +331,56 @@ final class SystemdWorkerBoundary
         if ($backends === null || (int) $backends->n !== 0) {
             throw new RuntimeException('worker_recovery_backend_live');
         }
+    }
+
+    /** @return array<string, string> */
+    public static function parseProperties(string $output): array
+    {
+        $properties = [];
+        foreach (explode("\n", $output) as $line) {
+            if ($line === '') {
+                continue;
+            }
+            if (! str_contains($line, '=')) {
+                throw new RuntimeException('worker_boundary_property_format');
+            }
+            [$key, $value] = explode('=', $line, 2);
+            if ($key === '' || array_key_exists($key, $properties)) {
+                throw new RuntimeException('worker_boundary_property_format');
+            }
+            $properties[$key] = $value;
+        }
+
+        return $properties;
+    }
+
+    /** @param array<string, string> $properties
+     * @param  array<string, string>  $expected
+     */
+    public static function assertProperties(array $properties, array $expected): void
+    {
+        foreach ($expected as $key => $value) {
+            if (! array_key_exists($key, $properties) || $properties[$key] !== $value) {
+                throw new RuntimeException('worker_boundary_unit_properties:'.$key);
+            }
+        }
+    }
+
+    /** Actual MAINPID process state, not merely the unit configuration.
+     * @return array<string, string>
+     */
+    public static function processSecurity(string $status): array
+    {
+        $security = [];
+        foreach (['CapInh', 'CapBnd', 'CapEff', 'CapPrm', 'CapAmb', 'NoNewPrivs'] as $key) {
+            if (preg_match('/^'.$key.':\s*(\S+)[ \t]*$/m', $status, $match) !== 1
+                || ($key === 'NoNewPrivs' ? $match[1] !== '1' : preg_match('/\A0{16}\z/', $match[1]) !== 1)) {
+                throw new RuntimeException('worker_boundary_process_security:'.$key);
+            }
+            $security[$key] = $match[1];
+        }
+
+        return $security;
     }
 
     /** systemctl's formatted times, with no infinity or unknown units accepted. */

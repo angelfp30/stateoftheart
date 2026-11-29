@@ -1,0 +1,211 @@
+# Inicialización Linux: propiedades vacías y almacenamiento privado
+
+29 de noviembre de 2026. Corrección local para revisión; no concede conformidad
+Linux, despliegue AWS ni transporte real. Sustituye las instrucciones de
+selección inicial del [informe anterior](FRONTERA_EXTERNA_LINUX.md).
+
+## Ejecución recibida y atribución
+
+- Registro adjunto conservado íntegro en almacenamiento privado ignorado:
+  storage/app/private/linux-initialization-20261129/failed-ci.md.
+  SHA-256 f842850dec324bf78ca066d905dc9017cb749e16aef6f00c8590c4d99bfe63be.
+- El registro contiene 36 fallos, 16 aprobados, 871 aserciones y 940.93 s.
+  No contiene SHA, URL, ID/intento de Actions, imagen Ubuntu ni versión systemd.
+- HEAD local y refs/heads/main consultado coinciden en
+  15d2b39615b660048e121b6503417f216df9e892. El incremento está publicado.
+  Frente a fa2d952800200ff04d92e53b68f56e0073822f6a contiene los 25 archivos
+  operativos identificados. Esto **no identifica el checkout del CI fallido**.
+- El formato, nombres de pruebas y líneas del adjunto son compatibles con ese
+  incremento. No son una prueba criptográfica del checkout ni del workflow.
+- El candidato es file-search-linux-operational.yml; el log solo muestra su
+  paso de Pest. Sin metadatos no se confirma ejecución, evento o intento exactos.
+- No hay gh ni conector de Actions privado accesible. No se encontraron
+  environment.json, observations.jsonl o junit.xml del fallo en el repositorio
+  ni en el almacenamiento local inspeccionado; no se inventa su contenido.
+
+El responsable debe cotejar URL/run ID/intento, evento, head SHA, checkout del
+paso Checkout y artefacto file-search-linux-{run_id}-{attempt}. Comparar
+GITHUB_SHA/environment.sha con el SHA realmente descargado, especialmente si
+fue un PR con commit merge. El JUnit describe casos; no identifica por sí solo
+el código. Se amplía la evidencia futura con checkout_sha obtenido de git,
+workflow/ref/SHA, evento, run/attempt, imagen del runner, os-release y systemd.
+
+## Rechazo común: qué acredita el registro
+
+El análisis del adjunto confirma 35 fixture_error iguales:
+worker_boundary_unit_properties:CapabilityBoundingSet.
+
+| Clase                | Casos afectados |
+| -------------------- | --------------- |
+| FileSearchDaemonTest | 28              |
+| ScientificDaemonTest | 5               |
+| WorkerBoundaryTest   | 2               |
+
+21 esperaban processing y 14 boundary. El rechazo ocurre entre 7.479 y 10.195 ms
+tras options. Son rechazos anteriores al job, no 35 timeouts ni defectos
+independientes. Ninguno de esos escenarios acredita el comportamiento que no alcanzó.
+
+Las dos plantillas y la fixture fijan CapabilityBoundingSet vacío, un valor
+válido y deliberado. El verificador consultaba systemctl show sin --all ni
+selección explícita; el parser guardaba las propiedades presentes. Comparar
+($properties[key] ?? null) con cadena vacía rechaza una propiedad omitida.
+También rechazaría un conjunto no vacío: el mensaje original no distingue ambos.
+
+systemctl documenta supresión de propiedades vacías en la consulta genérica:
+[systemctl](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html).
+La hipótesis es consistente con las unidades, el código y el rechazo registrado;
+el registro **no incluye la salida efectiva** que permita demostrar qué devolvió
+aquel runner. No se presenta el sondeo preparado como comprobación ya ejecutada.
+
+Corrección acotada:
+
+- Consulta --all y allowlist explícita de propiedades; mustRun sigue rechazando
+  un error de consulta. Parser distingue clave vacía presente de ausencia;
+  salida malformada/duplicada y valores inesperados se rechazan.
+- CapabilityBoundingSet y AmbientCapabilities deben existir y estar vacíos.
+  AmbientCapabilities= se declara también en plantillas y fixture. No se añade
+  ninguna capacidad ni se elimina un control de aislamiento.
+- Se contrastan /proc/self/status: CapInh, CapBnd, CapEff, CapPrm y CapAmb a cero
+  y NoNewPrivs=1. Previamente se comprueban MainPID, cgroup e InvocationID.
+- La fixture registra una allowlist de show --all, presencia/valor del conjunto
+  en show genérico y máscaras del mismo proceso. processing y salida correcta
+  demostrarán que pasó la validación productiva, no solo que emitió options.
+- La salida genérica completa no se publica: podría contener Environment.
+
+## Almacenamiento: dos mecanismos diferentes
+
+Versiones del lockfile inspeccionado: Laravel 13.40.0, Flysystem 3.36.0 y
+flysystem-local 3.35.3. No se atribuyen estas versiones al runner sin su SHA.
+
+En ese código, Storage::fake conserva del disco original solo throw; no hereda
+visibility, directory_visibility ni permissions a menos que se pasen explícitos.
+El test aprobaba solo throw al crear los fakes. El primer disco del bucle era
+**documents**: su escritura no usaba el adaptador configurado en producción.
+El 0644 observado encaja con creación 0666 filtrada por umask 0022, sin chmod
+posterior de visibilidad. La umask original no está registrada, por lo que esa
+parte es una inferencia, no una medición del proceso fallido.
+
+El test se detuvo en el primer archivo: el log no acredita local ni
+scientific_products. Los tres fakes estaban expuestos al mismo problema.
+Además, hay un defecto productivo independiente: local no tenía visibility.
+Flysystem escribe con file_put_contents y aplica setVisibility solo cuando se
+configura; un mapa permissions aislado no fuerza chmod. documents y
+scientific_products sí tenían visibility privada en producción.
+
+Cambios mínimos:
+
+- local declara visibility=private; los tres discos privados declaran
+  directory_visibility=private y conservan mapas 0660/0770. public no cambia.
+- El caso de permisos existente conserva sus aserciones y ahora utiliza
+  adaptadores nuevos con toda la configuración productiva, raíces únicas y
+  escritura nueva. Informa disco, modo, grupo y setgid; no reutiliza un adaptador
+  resuelto ni corrige a posteriori el modo del archivo para obtener un verde.
+- linuxConfigureFixture pasa explícitamente la configuración productiva a los
+  fakes documentales. Storage::fake sigue imponiendo su raíz de testing; nunca
+  se escribe sobre el root productivo. Los helpers científicos funcionales no cambian.
+- mkdir está afectado por umask aun con directory_visibility: 0770 requiere
+  el perfil runtime 0007. El worker ya lo tenía; la fixture ahora lo replica.
+  Se incluye drop-in php8.3-fpm.service.d/stateoftheart-runtime.conf para futura
+  instalación autorizada en el host dedicado. No se configura FPM ni AWS aquí. El archivo se instalaría root:root 0644 en /etc/systemd/system/php8.3-fpm.service.d/stateoftheart-runtime.conf, solo con autorización posterior; verificar UMask efectiva del servicio y de sus procesos, grupos y una escritura nueva antes de afirmar compatibilidad FPM.
+- Las pruebas restauran la umask incluso si falla la preparación. El chmod
+  sobre una raíz sintética nueva establece solo el setgid previsto por el diseño;
+  no se hace chmod del archivo probado ni de datos históricos.
+
+El grupo runtime y directorios setgid siguen siendo imprescindibles: umask no
+cambia el grupo propietario. Una sonda CI con otro UID y el mismo GID comprueba
+lectura/escritura cruzada y herencia de grupo en los tres discos. Es una prueba
+POSIX entre identidades; **no ejecuta PHP-FPM real**. El perfil efectivo del FPM
+EC2, sus grupos/Umask y archivos existentes deberán verificarse posteriormente.
+No cambian APP_KEY, cifrado/recibos, autorización, directorio real documents,
+almacenamiento persistente ni los permisos específicos de autoridad/diario.
+
+## Esperas y controles negativos
+
+awaitEvent ahora detecta fixture_error terminal o salida sin evento inmediatamente.
+Conserva el evento exigido, plazo y evidencia de marcadores; no convierte fallos
+en skips ni prolonga esperas.
+
+El negativo missing-notify anterior podía pasar por un rechazo de capacidades
+anterior al escenario. No verificaba la causa; el registro de aprobados no la
+muestra. Ahora exige worker_boundary_notify_socket y options. El negativo
+incomplete-notify enviaba READY= antes de entrar al daemon; no recorría el
+verificador. Ahora exige evidencia del fragmento, ausencia de fixture_error y
+options, Result=timeout y muerte dentro de 19..25 s del arranque de la unidad, usando InactiveExitTimestampMonotonic y no el instante posterior de bootstrap PHP. Se conservan
+sus aserciones originales de ausencia de reserva/HTTP y desaparición del backend.
+
+## Selección inicial Ubuntu y publicación controlada
+
+No se cambia ningún trigger de push/PR ni la selección automática full.
+No se usan skip-ci, desactivación temporal del workflow o un check verde reducido
+con identidad de conformidad completa.
+
+Tras revisión y autorización independiente de commit/publicación:
+
+1. Publicar la corrección en una rama temporal, por ejemplo fix/linux-initialization,
+   **sin push a main y sin abrir PR todavía**. Sus pushes no disparan estos workflows:
+   ambos escuchan push solo a main; abrir PR sí ejecutaría los automatismos completos.
+2. GitHub → Actions → file-search-linux-operational → Run workflow → Use workflow
+   from: fix/linux-initialization → scope: boundary → Run workflow.
+   El workflow ya existe en main y se pueden despachar otras ramas.
+   [GitHub](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
+3. boundary ahora selecciona parser/capacidades, inicialización documental y
+   científica con un solo job/HTTP fake, interoperabilidad por grupo, negativos
+   de notificación y permisos. Usa --bail y filtro explícito; excluye inicialmente
+   la espera 95 s y el baseline PostgreSQL, que permanecen en full.
+4. Cotejar checkout_sha con el commit revisado, event/ref y versión systemd;
+   revisar JUnit y observations. Dos escenarios initialization deben mostrar
+   processing/completed, mismo PID/InvocationID/cgroup, capacidades nulas y
+   comparación de consulta vacía. Si falla, detener la ampliación y diagnosticar.
+5. Solo tras éxito: repetir Run workflow en **la misma rama/SHA**, scope=blocked,
+   para failure-db-lock, query-db-lock y http-timeout-descendants. Conservar
+   muerte de grupo/backend antes de liberar el bloqueo del observador.
+6. Tras blocked satisfactorio: scope=scientific en el mismo SHA. Conserva sus
+   cinco casos: 150/180/210, conexión/cola, exclusión, generaciones, recibo/no
+   recibo y deadline persistida; sin repetir integración P1–P6 completa.
+7. Solo entonces integrar mediante el procedimiento aprobado. PR/push a main
+   disparan full automáticamente. Reutilizar esa evidencia del SHA efectivamente
+   probado; no ejecutar full manual además del automático del mismo SHA.
+
+No se crea ni publica ahora esa rama. No se dispara CI desde esta entrega.
+Alternativa con CLI ya autenticado, después de la publicación autorizada:
+
+```sh
+gh workflow run file-search-linux-operational.yml --ref fix/linux-initialization -f scope=boundary
+# Solo después de boundary aprobado:
+gh workflow run file-search-linux-operational.yml --ref fix/linux-initialization -f scope=blocked
+# Solo después de blocked aprobado:
+gh workflow run file-search-linux-operational.yml --ref fix/linux-initialization -f scope=scientific
+```
+
+La lista cerrada del artefacto sigue siendo environment.json, observations.jsonl
+y junit.xml (7 días). El recuento histórico 52 no se presenta como un nuevo
+resultado: full conserva esos casos y añade la inicialización preparada.
+
+## Resultados y pendientes
+
+- Nuevas pruebas locales: 11/11, 53 aserciones (27465 ms). Parser distingue
+  vacío/ausente/inesperado, rechazo de máscaras y escritura/configuración de
+  los tres adaptadores. Windows no acredita sus bits POSIX ni systemd.
+- Regresión por cambio de configuración: carga PDF y aislamiento HTTP local,
+  4/4, 41 aserciones (110917 ms), PostgreSQL stateoftheart_testing y sin proveedor.
+- PHPStan productivo: cero errores. Sintaxis de 13 PHP y Pint --test aprobados.
+- actionlint de ambos workflows aprobado (ShellCheck/Pyflakes externos deshabilitados); sintaxis PHP de metadatos y Bash/selección inerte de scopes aprobadas, sin ejecutar Pest operativo.
+- Formatter Markdown --write/--check, 16 enlaces locales e invariantes de triggers/casos previos aprobados. git diff --check aprobado; índice vacío y evidencias privadas ignoradas.
+- Workflow funcional, lockfiles, casos científicos previos, límites documentales y autoridad inalterados. Sin patrones de claves/tokens en los archivos candidatos.
+- Se conservan todos los tests anteriores; el helper de preparación científica
+  nativa se extrae sin cambiar sus casos, para reutilizar una unidad inocua.
+- Evidencia local privada: storage/app/private/linux-initialization-20261129/.
+  No se ejecutaron los 52 casos, tres bloqueos, systemd, máscaras Linux ni sonda
+  entre UIDs aquí. No se ejecutó ninguna suite científica completa.
+
+Riesgos concretos pendientes: comportamiento real de show del runner, siguientes
+controles de inicialización, atributos del cgroup, modo/grupo efectivos bajo
+umask, muerte y salida de backend antes de desbloquear, redelivery/recuperación
+científicos. El cambio de visibilidad no transforma permisos históricos: revisión
+acotada de archivos y FPM real en EC2 sigue pendiente, sin chmod indiscriminado.
+El estado 39/42 anterior y las 16 aprobaciones del CI fallido no acreditan por
+sí solos la nueva frontera. Conservados plazos, aislamiento, supervisión,
+generaciones, presupuestos, incertidumbre remota y limpieza conservadora.
+
+Sin staging, commit, push, AWS, migraciones fuera de testing, permisos reales,
+credenciales Gemini o tráfico real. Aprobación Linux false y transporte cerrado.
