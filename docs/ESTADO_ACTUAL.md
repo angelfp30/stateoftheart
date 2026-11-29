@@ -1,54 +1,41 @@
 # Estado operativo de Stateoftheart
 
-Actualizado: 28 de noviembre de 2026. [Fotografía anterior](ESTADO_ANTES_BIBLIOGRAFIA_2026_11_28.md).
+Actualizado: 28 de noviembre de 2026. [Fotografía anterior al refinamiento](ESTADO_ANTES_REFINAMIENTO_UI_2026_11_28.md).
 
-## Punto de partida
+## Incremento aprobado para commit local
 
-- Base publicada `2d7b4838b079d70f5378f81844660a60f724f5a7`; publicación y CI funcional confirmados manualmente por el responsable, sin consulta remota.
-- Incremento bibliográfico mínimo aprobado como definitivo del MVP; autorizados staging y commit local. Sin push, despliegue ni siguiente incremento.
-- Prioridad: estado del arte, brechas y trazabilidad. Interfaz de análisis/progreso/resultados, integración Gemini real y pruebas reales siguen pendientes.
-- Tres bloqueos operativos Linux conocidos fuera de este incremento. Sin cambios de infraestructura o CI/CD.
-- Estudio externo: 175 artículos, 25 corpus de siete y cinco áreas. Siete no es límite funcional; mínimo cinco solo al analizar, borradores 0–4 permitidos.
+- Base Git: e95d3921c112a93acb7618f2d5df281ec3941b6c. UI/UX e interfaz científica MVP implementadas; refinamiento focalizado solicitado tras revisión, sin otro rediseño.
+- Nombre visible **State of the Art**; identificadores técnicos y SVG existentes conservados. Navegación Inicio, Proyectos. Autenticación y configuración en español; inicio redirige según sesión, sin landing predeterminada.
+- Claro, oscuro y sistema con persistencia y mecanismo originales. Azul discreto mediante primary/ring; barra de progreso con tokens de ambos temas. Sin segundo sistema de temas.
+- Inicio conserva resumen privado de proyectos, documentos y ejecuciones, con accesos y actividad. Listado y creación contextualizados. Microajuste final: resumen en una columna por debajo de 360 px, dos desde 360 px y tres desde 640 px; diez comprobaciones visuales claro/oscuro sin overflow.
+- Detalle compacto con acciones arriba y pestañas **Resumen, Documentos y Análisis**. Paneles siempre montados mediante v-show: conservan archivos, carga activa, errores/pendientes/inciertos, metadatos sin guardar, corpus y clave de idempotencia al cambiar pestaña.
+- Navegación accesible con roles/relaciones aria, foco y teclas izquierda/derecha/Home/End. Eliminar proyecto/documento menos prominente; confirmaciones, restricciones y permisos íntegros.
+- Cola retira solo confirmaciones correlacionadas válidas y conserva los demás archivos. Recargar o abandonar la página sigue descartando File y entradas locales sin guardar; cambiar pestaña no lo hace.
+- Contraseña: mínimo 8, mayúscula, minúscula y número; sin símbolo obligatorio. No modificada en el refinamiento.
+- **PDF: 10 MiB efectivos por archivo**, 50 archivos, 250 MiB por proyecto. Los 25 MiB de capturas anteriores eran una prop sintética; no se cambió ningún límite real. Nuevas capturas usan configuración efectiva.
+- [Documento del incremento y refinamiento](UI_UX_INTERFAZ_CIENTIFICA_MVP.md): archivos, comandos, garantías, evidencia y revisión manual.
 
-## Bibliografía definitiva del MVP
+## Interfaz científica
 
-- Alternativa A: cinco campos manuales opcionales (título, autores literales ordenados, año, revista, DOI). Desplegable integrado en documentos; guardar/eliminar con autorización y avisos. No bloquean PDF ni análisis.
-- Una migración aditiva, dos columnas JSONB nullable: dossier en `documents`, copia inmutable en `run_documents`. Sin tablas nuevas ni backfill.
-- Copia transaccional con locks existentes; identidad/propiedad/idempotencia preservadas. Bibliografía fuera del fingerprint científico y de P1–P6.
-- Ediciones afectan futuras ejecuciones; regeneración siempre desde el snapshot. Ejecuciones históricas conservan ausencia bibliográfica.
-- Catálogo básico en DOCX/HTML/JSON; marcadores y texto P4 literales. Procedencia usuario, `bibliography_verified=false`; sin inventar campos ni añadir fuentes no utilizadas.
-- Excluidos del MVP: importadores, bibliometría interna, Scopus/Crossref, bibliografía por Gemini, historial detallado, verificación por campo, tipos múltiples, APA 7, autor–año y mapas de posiciones.
-- Detalle y evidencia: [Bibliografía mínima MVP](BIBLIOGRAFIA_MINIMA_MVP.md). Sustituye el diseño bibliográfico histórico de [DOCX/reportes](DOCX_REPORTES_MVP.md).
+- Inicio, progreso, resultados y descargas autenticados, binding anidado y permisos por propietario. Sin rutas nuevas para pestañas.
+- Reutiliza CreateAnalysisRun, RequestFileSearchPreparation, RequestScientificProcessing, AnalysisPresentation, ScientificResults, ScientificProductData y ScientificProducts; sin máquina de estados paralela ni cambios P1–P6.
+- Admisión exige tema y cinco PDF elegibles; borradores con 0–4 PDF permitidos. Idempotencia y recuperación mediante los contratos existentes.
+- Progreso de estados persistidos/unidades confirmadas, sin tiempos inventados. Polling, recarga y consulta manual solo leen: no generan productos, no despachan ciencia ni HTTP.
+- Descarga autorizada genera el paquete con los servicios existentes solo si falta una generación para la fuente verificada. Misma fuente reutiliza manifiesto y verifica integridad; una fuente modificada puede generar otro paquete en la siguiente descarga. HTML/JSON parciales; DOCX solo con P4 técnicamente válido.
+- Resultados con títulos orientados al investigador; P1–P6 secundarios, tablas compactas, fragmentos y referencias desplegables. Conserva avisos, diagnósticos, incertidumbres y revisión pendiente; conformidad técnica no acredita validez científica.
+- **Gemini real permanece deshabilitado**. Inicio operativo no disponible en desarrollo/producción. Simulación exclusivamente testing con guardas y HTTP fake; sin permisos ni ejecuciones reales.
 
-## Productos y garantías conservadas
+## Validación y evidencia
 
-- `ScientificResults` conserva autoridad sobre P1–P6 persistidos. Generar/leer/regenerar no repite ciencia ni realiza HTTP.
-- Sin metadatos congelados: paquete v1 exacto. Con metadatos: v2, enriquecimiento limitado al catálogo. `ScientificProducts` permanece sin cambios.
-- Bundle privado, manifiesto cifrado/autenticado, hashes, autorización y lock existentes. Limpieza del store independiente de productos.
-- DOCX conserva formato y bloques P4; HTML autónomo escapado y sin recursos externos. Parciales/diagnósticos y reservas científicas intactos.
-- P5/P6 no se reescriben. Ningún catálogo certifica verdad científica; conformidad técnica no equivale a aprobación científica.
-- Sin módulos experimentales. La evaluación por expertos y la selección bibliométrica ocurren fuera de la plataforma.
+- Base anterior reutilizada: 155 casos PHP / 1127 aserciones; no se repitieron. Refinamiento: una nueva regresión PHP, **1/1 y 37 aserciones**, sobre GET de estado y reutilización de generaciones.
+- Frontend afectado: **53/53**, incluidos cambio de pestaña durante carga, pendientes/inciertos, metadatos sin guardar, corpus/UUID, accesibilidad, parciales y referencias. TypeScript, lint type-aware/deny-warnings y build aprobados.
+- PHPStan del proveedor afectado: cero errores; Pint de proveedor y prueba focalizada aprobado. Formato frontend/Markdown, enlaces y git diff --check aprobados; comandos y alcance documentados en el informe.
+- Evidencia base: storage/app/private/ui-mvp-validation/. Evidencia refinada: storage/app/private/ui-refinement-validation/. 18 capturas refinadas (ambos temas y dos móviles), con frontend real/props sintéticas y Chrome existente; conserva File, metadatos y corpus al alternar pestañas. Sin desbordamiento móvil ni excepciones JS. No acredita operación real del proveedor ni Linux.
+- Los tres bloqueos Linux conocidos siguen fuera de alcance. Evaluación científica y experimental externa.
 
-## Validación y muestras
+## Despliegue y pendientes
 
-- Selección PHP: 87 casos, 86 aprobados inicialmente y una expectativa antigua de atributos corregida y aprobada en repetición focalizada (1/1, 22 aserciones); regresión adicional de productos 2/2, 54 aserciones. Frontend 44/44; TypeScript, build, Pint y PHPStan aprobados. Sin fallos seleccionados pendientes. Comandos/resultados e incidencias de herramientas detallados en el documento del incremento.
-- Captura v1 antes de modificar productos: 1/1, 6 aserciones; baseline privado conservado. Lectura posterior cubierta por prueba específica.
-- Muestra con metadatos claramente ficticios: `storage/app/private/scientific-products/samples/bibliography-fictional/` (DOCX/HTML/JSON).
-- Evidencia y logs privados: `storage/app/private/scientific-products/validation/bibliography/`.
-- PostgreSQL `stateoftheart_testing`, HTTP fake, bloqueo de solicitudes inesperadas; suites de BD secuenciales. Sin migraciones en desarrollo/AWS.
-- Validaciones DOCX/reportes anteriores conservadas en su documento histórico. Windows/simulación no acreditan Gemini real ni operación Linux.
-- Revisión independiente comunicada por el responsable: tres bloques P4 y sus tres hashes coincidentes; cinco referencias consistentes en DOCX/HTML/JSON; metadatos manuales diferenciados; alternativa documental y escape HTML conservados. DOCX abierto y renderizado en LibreOffice. Paginación de referencias mejorable, aceptada sin cambios en este incremento.
-- Gemini real permanece deshabilitado; sin permisos ni ejecuciones reales.
-
-## Despliegue pendiente
-
-- Aplicar una migración aditiva al desplegar este código; generar frontend y cachés mediante el procedimiento vigente. No hay backfill ni conversión automática de productos.
-- Sin dependencias, variables, extensiones, credenciales o servicios nuevos. Requisitos PHPWord/almacenamiento privado de la base siguen vigentes.
-- No desplegar el código nuevo sin las columnas. Conservar datos/columnas al revertir código; no eliminar snapshots.
-- No se ejecutó despliegue. Aprobación y cierre mediante commit local autorizados; muestras, baseline, logs, secretos y evidencias privadas excluidos. No repetir pruebas funcionales aprobadas.
-
-## Histórico
-
-- [Estado previo a bibliografía](ESTADO_ANTES_BIBLIOGRAFIA_2026_11_28.md), [productos DOCX/reportes](DOCX_REPORTES_MVP.md).
-- [Integración 2](INTEGRACION_CIENTIFICA_2.md), [integración 1](INTEGRACION_CIENTIFICA_1.md), [P1–P6](F2_5.md).
-- [Despliegue manual frontend](DESPLIEGUE_FRONTEND_AWS.md).
+- Responsable aprobó definitivamente el incremento completo y autorizó staging y commit local. Cierre local documentado en el informe; sin push ni despliegue. No comenzar otro incremento sin autorización.
+- Sin dependencias, tablas, migraciones, workers, variables, infraestructura ni cambios a bibliografía/productos. Publicar código y generar frontend por el procedimiento vigente cuando se autorice.
+- Sigue pendiente aplicar la migración bibliográfica anterior donde aún falte; sin backfill ni conversión automática. Inicio y proveedor reales requieren autorización operativa independiente.
+- [Estado previo a UI](ESTADO_ANTES_UI_MVP_2026_11_28.md), [bibliografía mínima](BIBLIOGRAFIA_MINIMA_MVP.md), [productos](DOCX_REPORTES_MVP.md), [integración científica](INTEGRACION_CIENTIFICA_2.md) y [despliegue frontend](DESPLIEGUE_FRONTEND_AWS.md).

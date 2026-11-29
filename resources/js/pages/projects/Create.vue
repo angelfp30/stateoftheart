@@ -23,7 +23,18 @@ const form = useForm({ title: '', research_topic: '' });
             title="Crear proyecto"
             description="Guarda tu proyecto como borrador, aunque todavía no tenga tema ni documentos."
         />
-        <form class="space-y-6" @submit.prevent="form.post(store().url)">
+        <ol
+            aria-label="Flujo de investigación"
+            class="grid grid-cols-3 gap-2 text-xs text-muted-foreground"
+        >
+            <li class="font-semibold text-foreground">1 · Definir proyecto</li>
+            <li>2 · Añadir PDF</li>
+            <li>3 · Analizar y revisar</li>
+        </ol>
+        <form
+            class="space-y-6 rounded-xl border bg-card p-5"
+            @submit.prevent="form.post(store().url)"
+        >
             <ProjectFormFields
                 v-model:title="form.title"
                 v-model:research-topic="form.research_topic"

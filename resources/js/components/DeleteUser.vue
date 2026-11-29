@@ -25,22 +25,20 @@ const passwordInput = useTemplateRef('passwordInput');
     <div class="space-y-6">
         <Heading
             variant="small"
-            title="Delete account"
-            description="Delete your account after removing its projects"
+            title="Eliminar cuenta"
+            description="Elimina tu cuenta después de retirar sus proyectos."
         />
         <div
             class="space-y-4 rounded-lg border border-red-100 bg-red-50 p-4 dark:border-red-200/10 dark:bg-red-700/10"
         >
             <div class="relative space-y-0.5 text-red-600 dark:text-red-100">
-                <p class="font-medium">Warning</p>
-                <p class="text-sm">
-                    Please proceed with caution, this cannot be undone.
-                </p>
+                <p class="font-medium">Advertencia</p>
+                <p class="text-sm">Esta acción es permanente.</p>
             </div>
             <Dialog>
                 <DialogTrigger as-child>
                     <Button variant="destructive" data-test="delete-user-button"
-                        >Delete account</Button
+                        >Eliminar cuenta</Button
                     >
                 </DialogTrigger>
                 <DialogContent>
@@ -55,27 +53,23 @@ const passwordInput = useTemplateRef('passwordInput');
                         v-slot="{ errors, processing, reset, clearErrors }"
                     >
                         <DialogHeader class="space-y-3">
-                            <DialogTitle
-                                >Are you sure you want to delete your
-                                account?</DialogTitle
-                            >
+                            <DialogTitle>¿Eliminar tu cuenta?</DialogTitle>
                             <DialogDescription>
-                                You can delete your account only when no
-                                projects remain. Please enter your password to
-                                confirm you would like to permanently delete
-                                your account.
+                                Solo puedes eliminar tu cuenta cuando no queden
+                                proyectos. Introduce tu contraseña para
+                                confirmar la eliminación permanente.
                             </DialogDescription>
                         </DialogHeader>
 
                         <div class="grid gap-2">
                             <Label for="password" class="sr-only"
-                                >Password</Label
+                                >Contraseña</Label
                             >
                             <PasswordInput
                                 id="password"
                                 name="password"
                                 ref="passwordInput"
-                                placeholder="Password"
+                                placeholder="Contraseña"
                             />
                             <InputError :message="errors.password" />
                             <InputError :message="errors.projects" />
@@ -92,7 +86,7 @@ const passwordInput = useTemplateRef('passwordInput');
                                         }
                                     "
                                 >
-                                    Cancel
+                                    Cancelar
                                 </Button>
                             </DialogClose>
 
@@ -102,7 +96,7 @@ const passwordInput = useTemplateRef('passwordInput');
                                 :disabled="processing"
                                 data-test="confirm-delete-user-button"
                             >
-                                Delete account
+                                Eliminar cuenta
                             </Button>
                         </DialogFooter>
                     </Form>

@@ -103,7 +103,7 @@ const fields = [
 </script>
 
 <template>
-    <details class="mt-3 rounded border p-3">
+    <details class="rounded-lg border bg-muted/20 p-3">
         <summary class="cursor-pointer text-sm font-medium">
             Metadatos bibliográficos opcionales
         </summary>
@@ -125,7 +125,7 @@ const fields = [
                     type="text"
                     :maxlength="field.max"
                     :disabled="busy || form.processing"
-                    class="w-full rounded border p-2"
+                    class="w-full rounded-md border border-input bg-background p-2 text-sm focus-visible:outline-2 focus-visible:outline-ring"
                 />
             </div>
             <div>
@@ -139,7 +139,7 @@ const fields = [
                     v-model="form.authors"
                     rows="3"
                     :disabled="busy || form.processing"
-                    class="w-full rounded border p-2"
+                    class="w-full rounded-md border border-input bg-background p-2 text-sm focus-visible:outline-2 focus-visible:outline-ring"
                 />
             </div>
             <div>
@@ -156,7 +156,7 @@ const fields = [
                     max="9999"
                     step="1"
                     :disabled="busy || form.processing"
-                    class="w-full rounded border p-2"
+                    class="w-full rounded-md border border-input bg-background p-2 text-sm focus-visible:outline-2 focus-visible:outline-ring"
                 />
             </div>
             <InputError

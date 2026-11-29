@@ -24,7 +24,7 @@ defineProps<{
 
 <template>
     <Head title="Proyectos" />
-    <div class="flex flex-col gap-6 p-4 md:p-6">
+    <div class="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 md:p-6">
         <div class="flex flex-wrap items-start justify-between gap-4">
             <Heading
                 title="Mis proyectos"
@@ -43,16 +43,16 @@ defineProps<{
                 Crea tu primer borrador. Puedes completar el tema más adelante.
             </p>
         </div>
-        <ul v-else class="divide-y rounded-lg border">
+        <ul v-else class="divide-y rounded-xl border bg-card">
             <li
                 v-for="project in projects.data"
                 :key="project.id"
-                class="flex flex-wrap items-center justify-between gap-4 p-4"
+                class="flex flex-wrap items-center justify-between gap-4 p-5 transition-colors hover:bg-muted/30"
             >
                 <div class="min-w-0 flex-1">
                     <Link
                         :href="show(project.id)"
-                        class="font-semibold break-words underline-offset-4 hover:underline"
+                        class="text-base font-semibold break-words underline-offset-4 hover:underline"
                         >{{ project.title }}</Link
                     >
                     <p class="mt-1 text-sm text-muted-foreground">

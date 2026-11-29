@@ -256,7 +256,7 @@ await test('real Inertia useForm serializes files and waits for onFinish before 
     await ui.success();
     assert.deepEqual(
         ui.rows().map((row) => row.state),
-        ['completed', 'completed'],
+        [],
     );
     assert.ok(ui.text().includes('2 almacenados'));
     assert.equal(ui.form().processing, false);
@@ -280,7 +280,8 @@ await test('progress is real, supports unknown totals and 100 percent never mean
     assert.equal(ui.rows()[0].state, 'checking');
     assert.ok(!ui.text().includes('1 almacenados'));
     await ui.success();
-    assert.equal(ui.rows()[0].state, 'completed');
+    assert.equal(ui.rows().length, 0);
+    assert.ok(ui.text().includes('1 almacenados'));
 });
 
 await test('an invalid selection or server rejection preserves its message and allows later valid files', async () => {
@@ -303,7 +304,7 @@ await test('an invalid selection or server rejection preserves its message and a
     await ui.success();
     assert.deepEqual(
         ui.rows().map((row) => row.state),
-        ['failed', 'failed', 'failed', 'completed'],
+        ['failed', 'failed', 'failed'],
     );
     assert.ok(ui.text().includes('estructura PDF inválida'));
 });
@@ -337,7 +338,7 @@ await test('every F1.4 server message is visible in its own row with the legitim
     );
 });
 
-await test('retry sends only failed files and keeps completed rows unchanged', async () => {
+await test('retry sends only failed files after confirmed files leave the queue', async () => {
     const ui = mount();
     await ui.select(pdf('one.pdf'), pdf('two.pdf'), pdf('three.pdf'));
     ui.submit();
@@ -357,7 +358,7 @@ await test('retry sends only failed files and keeps completed rows unchanged', a
     await ui.success();
     assert.deepEqual(
         ui.rows().map((row) => row.state),
-        ['completed', 'completed', 'completed'],
+        [],
     );
 });
 
@@ -480,7 +481,8 @@ await test('late callbacks cannot mutate a renewed attempt or advance the sequen
     assert.equal(ui.calls.length, 2);
     assert.ok(!ui.text().includes('stale error'));
     await ui.success(fresh);
-    assert.equal(ui.rows()[0].state, 'completed');
+    assert.equal(ui.rows().length, 0);
+    assert.ok(ui.text().includes('1 almacenados'));
 });
 
 await test('unmount stops scheduling pending uploads and ignores callbacks from the departed project', async () => {
@@ -543,13 +545,13 @@ await test('same-project prop updates during redirects and validation preserve s
     await ui.success();
     assert.deepEqual(
         ui.rows().map((row) => row.id),
-        ids,
+        [ids[1]],
     );
     assert.deepEqual(
         ui.rows().map((row) => row.state),
-        ['completed', 'failed', 'completed'],
+        ['failed'],
     );
-    assert.ok(ui.rows()[1].text.includes('debe ser un PDF'));
+    assert.ok(ui.rows()[0].text.includes('debe ser un PDF'));
 });
 
 await test('a different project creates a fresh component and late callbacks never upload the old pending files', async () => {
@@ -685,6 +687,11 @@ await test('Documents owns refresh and separates accepted structure from failed 
             __esModule: true,
             default: {},
         },
+        '@/components/projects/ProjectAnalysis.vue': {
+            __esModule: true,
+            default: wrapper('section'),
+        },
+        '@/types/analysis': typeModule('resources/js/types/analysis.ts'),
         '@/components/Heading.vue': {
             __esModule: true,
             default: wrapper('h1'),
@@ -1061,6 +1068,11 @@ function mountProjectLifecycle(status = 'deleting') {
             __esModule: true,
             default: { destroy: { url: (id) => '/projects/' + id } },
         },
+        '@/components/projects/ProjectAnalysis.vue': {
+            __esModule: true,
+            default: wrapper('section'),
+        },
+        '@/types/analysis': typeModule('resources/js/types/analysis.ts'),
         '@/components/Heading.vue': {
             __esModule: true,
             default: wrapper('h1'),

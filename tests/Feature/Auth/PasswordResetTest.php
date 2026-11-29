@@ -52,8 +52,8 @@ test('password can be reset with valid token', function () {
         $response = $this->post(route('password.update'), [
             'token' => $notification->token,
             'email' => $user->email,
-            'password' => 'password',
-            'password_confirmation' => 'password',
+            'password' => 'Clave123',
+            'password_confirmation' => 'Clave123',
         ]);
 
         $response
@@ -70,8 +70,8 @@ test('password cannot be reset with invalid token', function () {
     $response = $this->post(route('password.update'), [
         'token' => 'invalid-token',
         'email' => $user->email,
-        'password' => 'newpassword123',
-        'password_confirmation' => 'newpassword123',
+        'password' => 'NuevaClave123',
+        'password_confirmation' => 'NuevaClave123',
     ]);
 
     $response->assertSessionHasErrors('email');

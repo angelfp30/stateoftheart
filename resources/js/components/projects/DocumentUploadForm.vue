@@ -23,6 +23,7 @@ const running = ref(false);
 const inFlight = ref(false);
 const blocked = ref(false);
 const notice = ref('');
+const completedCount = ref(0);
 const selectionVersion = ref(0);
 const busy = computed(
     () => running.value || inFlight.value || props.listRefreshing === true,
@@ -36,7 +37,7 @@ const retryable = computed(() =>
     ),
 );
 const counts = computed(() => ({
-    completed: items.value.filter((item) => item.state === 'completed').length,
+    completed: completedCount.value,
     failed: items.value.filter((item) => item.state === 'failed').length,
     unconfirmed: items.value.filter((item) => item.state === 'unconfirmed')
         .length,
@@ -68,6 +69,7 @@ function selectFiles(event: Event): void {
     const files = Array.from((event.target as HTMLInputElement).files ?? []);
     if (!files.length) return;
     notice.value = '';
+    completedCount.value = 0;
     items.value = files.map((file) => {
         const message = validationMessage(file);
         return {
@@ -110,7 +112,7 @@ function advance(): void {
         return;
     }
     running.value = false;
-    // Clear only the native selection; keep the per-file results and retry data.
+    // Keep only failed, uncertain or pending files; confirmed files are already in the server list.
     selectionVersion.value++;
 }
 function newAttempt(): string {
@@ -233,7 +235,10 @@ function send(item: UploadItem): void {
                 }
                 outcome = true;
                 item.state = 'completed';
-                item.message = 'Almacenamiento confirmado por el servidor.';
+                completedCount.value++;
+                items.value = items.value.filter(
+                    (candidate) => candidate.id !== item.id,
+                );
             },
             onError: (errors) => {
                 if (!current() || outcome) return;
@@ -327,7 +332,7 @@ onUnmounted(() => {
 
 <template>
     <form
-        class="space-y-4 rounded-lg border p-4"
+        class="space-y-4 rounded-xl border bg-card p-5"
         @submit.prevent="run(pending)"
     >
         <h2 class="text-lg font-semibold">Subir documentos PDF</h2>
@@ -348,7 +353,7 @@ onUnmounted(() => {
             name="file"
             :disabled="busy || blocked"
             aria-describedby="pdf-limits pdf-selection-help"
-            class="block w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm file:mr-4 file:rounded file:border-0 file:bg-muted file:px-3 file:py-1 disabled:opacity-50"
+            class="block w-full rounded-lg border border-dashed border-input bg-muted/30 p-4 text-sm file:mr-4 file:rounded-md file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-secondary-foreground disabled:opacity-50"
             @change="selectFiles"
         />
         <p id="pdf-selection-help" class="text-sm text-muted-foreground">
@@ -423,7 +428,7 @@ onUnmounted(() => {
                 >
             </li>
         </ul>
-        <p v-if="items.length" role="status" class="text-sm">
+        <p v-if="items.length || completedCount" role="status" class="text-sm">
             {{ counts.completed }} almacenados · {{ counts.failed }} no
             admitidos · {{ counts.unconfirmed }} sin confirmación ·
             {{ counts.pending }} pendientes

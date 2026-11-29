@@ -146,7 +146,8 @@ onUnmounted(() => {
                 <DialogTrigger as-child
                     ><Button
                         type="button"
-                        variant="destructive"
+                        variant="ghost"
+                        class="text-muted-foreground hover:text-destructive"
                         :disabled="busy || downloading || form.processing"
                     >
                         {{

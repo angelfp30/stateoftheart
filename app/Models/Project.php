@@ -58,6 +58,12 @@ class Project extends Model
     }
 
     /** @return HasMany<AnalysisRun, $this> */
+    public function analyses(): HasMany
+    {
+        return $this->analysisRuns();
+    }
+
+    /** @return HasMany<AnalysisRun, $this> */
     public function analysisRuns(): HasMany
     {
         return $this->hasMany(AnalysisRun::class);
