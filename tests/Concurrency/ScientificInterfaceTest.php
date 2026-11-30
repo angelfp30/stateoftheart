@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\Analysis\AnalysisPresentation;
 use App\Services\Analysis\ScientificProcessing;
 use App\Services\FileSearch\OperationalPolicy;
+use App\Services\Operations\SupervisedTrialRuntime;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -142,16 +143,25 @@ test('progress recovers persisted partial and final results with offline authori
     interfaceAdvance($run, 13);
     Http::assertSentCount(15);
     Http::fake();
-    $this->get($url)->assertInertia(fn (Assert $page) => $page->where('analysis.status', 'completed')
-        ->where('analysis.completed_units', 15)->where('results.availability', 'technically_complete')
-        ->where('results.docx_available', true)->where('canStart', false));
-    foreach (['docx', 'html', 'json'] as $format) {
-        $response = $this->get(route('projects.analyses.download', [$project, $run, $format]));
-        $response->assertOk()->assertHeader('X-Content-Type-Options', 'nosniff');
-        expect($response->headers->get('Content-Disposition'))->toStartWith('attachment;');
+    SupervisedTrialRuntime::closeDefaults();
+    app()->instance('env', 'production');
+    try {
+        expect(config('file_search.provider_project_key'))->toBeNull()
+            ->and(config('file_search.operational_policy.max_requests_per_window'))->toBe(0)
+            ->and(AnalysisPresentation::canStart())->toBeFalse();
+        $this->get($url)->assertInertia(fn (Assert $page) => $page->where('analysis.status', 'completed')
+            ->where('analysis.completed_units', 15)->where('results.availability', 'technically_complete')
+            ->where('results.docx_available', true)->where('canStart', false));
+        foreach (['docx', 'html', 'json'] as $format) {
+            $response = $this->get(route('projects.analyses.download', [$project, $run, $format]));
+            $response->assertOk()->assertHeader('X-Content-Type-Options', 'nosniff');
+            expect($response->headers->get('Content-Disposition'))->toStartWith('attachment;');
+        }
+        Http::assertNothingSent();
+        expect(RunStage::query()->where('run_id', $run->id)->where('state', 'completed')->count())->toBe(15);
+    } finally {
+        app()->instance('env', 'testing');
     }
-    Http::assertNothingSent();
-    expect(RunStage::query()->where('run_id', $run->id)->where('state', 'completed')->count())->toBe(15);
 });
 
 test('tampered results fail closed in the interface and downloads', function () {

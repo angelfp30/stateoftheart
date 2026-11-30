@@ -156,7 +156,7 @@ test('native 90 second timeout terminates independently of fake HTTP and databas
         ->toBeLessThanOrEqual(95)
         ->and($groupExit - $started['monotonic'])->toBeLessThanOrEqual(95)
         ->and($backendExit - $started['monotonic'])->toBeLessThanOrEqual(95);
-    expect(config('file_search.allow_real'))->toBeFalse()->and(FileSearchTrialAuthorization::operationallyApproved())->toBeFalse();
+    expect(config('file_search.allow_real'))->toBeFalse()->and(FileSearchTrialAuthorization::operationallyApproved())->toBeTrue()->and(config('file_search.allow_real'))->toBeFalse();
 })->with(['http-timeout', 'failure-db-lock', 'query-db-lock', 'http-timeout-descendants']);
 
 test('reservation lease and retry margins remain effective with SQL latency early duplicates and abrupt death', function () {

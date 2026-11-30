@@ -1,88 +1,101 @@
 # Estado operativo de Stateoftheart
 
 Actualizado: 30 de noviembre de 2026.
-[Incremento vigente: sonda de discos](PREFLIGHT_EC2_SUPERVISADO.md).
-[Integracion y correccion Unit anteriores](INTEGRACION_AWS_SUPERVISADA.md).
-[Historial de conformidad](PRIMER_CORPUS_PRIVADO.md).
-[Herramientas](HERRAMIENTAS_ENSAYO_SUPERVISADO.md).
+[Incremento vigente: habilitacion supervisada](HABILITACION_GEMINI_SUPERVISADA.md).
+[Integracion anterior](INTEGRACION_AWS_SUPERVISADA.md).
+[Preflight y correccion de sonda](PREFLIGHT_EC2_SUPERVISADO.md).
+[Herramientas por corpus](HERRAMIENTAS_ENSAYO_SUPERVISADO.md).
 
-## Prioridad definitiva
+## Prioridad y estado Git
 
-- Primer corpus autentico de siete PDF completo, verificable y evaluable, mas
-  video de la interfaz. Los expertos solo reciben materiales exportados.
-- Actualizar la plataforma AWS existente: misma BD, APP_KEY, storage persistente,
-  Nginx/HTTPS/FPM/autenticacion y releases. Instalacion CLI separada sustituida;
-  no segunda BD ni instalacion. Procesamiento exclusivo del responsable por CLI.
-- Los 25 corpus siguen planificados; completarlos antes de entrega no se exige.
-  Capacidad compartida 126/15000 y presupuestos intactos; R0+3150 pospuesto.
+- Primer corpus autentico de siete PDF completo/evaluable y video de interfaz.
+  Expertos reciben exportaciones; sin cuentas nuevas ni acceso web de expertos.
+- Misma instalacion AWS: BD, APP_KEY, storage, FPM, HTTPS, autenticacion y releases.
+  Sin segunda instalacion. Procesamiento exclusivo del responsable por CLI.
+- Main publicado 26aceb5324881e3003e48bc833fb2c5a6a8f38ce; ambos CI aprobados
+  segun responsable. Arquitectura aprobada; staging/commit local de cierre
+  autorizados en main tras revision puntual. Sin push ni habilitacion real.
+- Los 25 corpus siguen planificados; completarlos antes de entrega no es requisito.
+  No ampliacion de capacidad126/15000 ni envolventeR0+3150.
 
-## Integracion y evidencia recibida
+## Evidencia reutilizada
 
-- Integracion ab081b7 y correccion Unit 8aa3466 publicadas en main; CI funcional
-  de 8aa346688638da1da3709aeee2ac81809d056649 aprobado. Linux completo aprobado.
-- Boundary 15/15, blocked 3/3, scientific 5/5 conservados. Workers y mecanismos
-  de contencion no cambian; no repetirlos por corregir la sonda de discos.
-- EC2: preflight PG/descendientes 90 s y 150 s aprobados; autoridad protegida y
-  diario append-only bajo systemd aprobados segun responsable. Terminacion local
-  no acredita cancelacion remota. Falta sonda de discos y prueba FPM nueva.
-- Main parte de 8aa3466 para esta correccion, staging/commit local autorizados;
-  sin push/CI/AWS. Ramas fuente y worktree experimental no se modifican.
+- Ubuntu boundary15/15, blocked3/3 y scientific5/5; Linux completo y funcional
+  de26aceb5 aprobados. No cambios a frontera, coordinadores, colas o tiempos.
+- EC2: contencion nativa90/150s, procesos/grupo y backendPG desaparecidos ANTES
+  de liberar observador; autoridad sintetica/diario append-only bajo systemd.
+- Sonda corregida08b2345308e84aaca02363f4: web/worker/verify aprobados en
+  documents/local/scientific_products, DOCX0660, lectura cruzada, escritura propia,
+  rechazo chmod ajeno, inode/exclusividad/publicacion atomica.
+- FPM hijo real: grupo suplementario988 y UMask0007. Worker999/runtime988,
+  sin capacidades, sin escritura de codigo/vendor/config/bootstrap/cache.
+- Backup actualizado AES256 verificado/custodiado externamente; restauracion
+  aislada anterior conservada. Login/descarga historica/cargaPDF acreditados.
+- Autoridad publica REAL instalada/verificada en ROOT fijo; bloques35/37
+  aprobados segun responsable. No instalar otra autoridad ni reemplazarla.
+- No se ha probado nuevo PDF de la release FINAL: web8d8f31f sigue0600/2700.
+  WatchdogUSec=infinity de instancia nunca iniciada no es evidencia de watchdog;
+  al arrancar la frontera exige90/150 y WATCHDOG_USEC antes de reservar jobs.
 
-## Correccion focalizada de almacenamiento
+## Habilitacion local para revision
 
-- preflight-storage web rechazaba su propio directorio: createLocalDriver crea
-  la raiz inmediatamente (Laravel13.40/FlysystemLocal3.35.3), antes del is_dir.
-- Se comprueban TODOS los destinos/descriptor antes de construir adaptadores;
-  archivos/symlinks/preexistencias se rechazan. Verify tampoco crea raices faltantes.
-- Worker exige descriptor completo con los tres discos y entradas canonicas,
-  sin symlinks ni salidas previas. Cierra falso exito de descriptor vacio.
-- Sin cambios en codigo productivo/config/contratos/permisos, workers o barreras.
-  Se conservan controles negativos chmod, escritura parcial, locks, UID y modos.
-- Regresion native preparada: scripts reales web -> worker distinto -> verify,
-  raiz nueva/reutilizada, preexistencias parciales, descriptor y verify faltantes.
-  Windows no acredita estos casos. Seleccion Ubuntu exacta en preflight.
+- Pin publico real incorporado, privadaRSA3072 cifrada solo fuera de repo/EC2.
+  No se ha generado autoridad ni permiso real en este incremento.
+- LINUX_OPERATIONALLY_APPROVED=true por evidencia Linux/host recibida. No aprueba
+  FPM final ni trafico: opt-in root-owned exige fpm_verified_release=SHA exacto
+  despues de la comprobacion real. Ejemplo instalado cerrado/incompleto.
+- SupervisedTrialRuntime solo dentro de trial-work: Linux CLI production,
+  identidad worker/runtime, releases/SHA y shared/storage exactos, configuracion
+  protegida y permiso firmado. Configuracion ausente/invalida falla cerrada.
+- API key fuente root:root0600, ilegible por worker/FPM; LoadCredential entrega
+  copia readonly por unidad. Runtime comprueba metadata de fuente/copia/cgroup;
+  contenido solo despues de permiso valido. No clave en .env/config/cache/FPM.
+- gemini.allow_real global y rutas web cerrados; boot descarta flags/claves de
+  caches antiguas. Opt-in CLI se revierte al salir; firma live exige pin aprobado.
+- Presupuestos86/19/40, capacidad126/15000, perfil,375000bytes y64MiB intactos.
+  Propuesta de plan/JSON max_input_bytes=30065728, sujeta a cotejo bytes/hashes
+  definitivos en AWS de7PDF. No se fija en codigo ni en ejemplos genericos.
+- Revision puntual: credencial requerida anticipadamente solo en acciones de
+  transporte; recover/science-recover/stop/revoke/products/cortes sin key pero
+  con el MISMO opt-in protegido/firma/guardas existentes. Cerrado bloquea trial-work.
+- Primer corpus cargado por WEB: export-corpus exige recibo CLI y no se utilizara.
+  Descargas DOCX/HTML/JSON/originales mas custodia administrativa/cortes/recibos;
+  no reingesta, recibo fabricado ni nuevo exportador. Packet/observe siguen offline.
 
-## Herramientas e interfaz
+## Validaciones focalizadas
 
-- documents:import-corpus reutiliza CreateProject, UploadDocument/PdfProbe y
-  metadatos normales; siete PDF, hashes/tamanos automaticos, sin run ni HTTP.
-- scientific:export-corpus usa lectores verificados, originales/catalogo, DOCX,
-  HTML/JSON, analisis y trazabilidad; evaluators separado de custody/cortes/recibos.
-- trial-packet, firma offline, instalacion root-owned y trial-observe conservados.
-- La web existente permite proyectos/PDF/bibliografia, progreso del mismo run
-  CLI y descarga autenticada DOCX/HTML/JSON. Inicio real y limpieza quedan CLI;
-  no cuentas de expertos ni nueva UI. Reutilizar propietario verificado actual.
+- Unit runtime/firma offline/ScientificClient:64 casos aprobados inicialmente;
+  unico fallo nuevo de ruta cache Windows corregido y aprobado aparte1/7.
+  Cobertura65 casos, sin atribuir una ejecucion limpia completa inexistente.
+- Herramientas/entradas/journal:7 aprobadas; octavo caso aprobado aparte1/7
+  despues de corregir la expectativa de cierre AL SALIR del comando.
+- FileSearchGateway93/509 y ScientificInterface focal3/43 aprobados.
+- Revision puntual:11 casos cerrados/55 aserciones y3 casos/96 aserciones de
+  packet/observe cerrado, revocacion vencida sin key y descargas web finales.
+- PHPStan completo nivel7: cero errores; Pint --dirty --test aprobado. Formato
+  Markdown/JSON, enlaces locales, sintaxis bash (sin ejecutar) y diff aprobados.
+  No suite31minLinux repetida manualmente.
+- Pruebas ficticias en Windows/stateoftheart_testing/HTTPfake. No acreditan
+  nueva entrega nativa de credenciales, FPM final ni proveedor real.
 
-## Validacion local
+## Pendientes indispensables
 
-- Ocho pruebas/40 aserciones aprobadas: adaptadores reales, camino offline de
-  tres discos/DOCX y paquetes prod, rechazo Windows antes de outputs, mas
-  regresiones de discos/directorios privados. HTTP/BD de aplicacion no usados.
-- PHPStan nivel 7 especifico de ambas sondas: cero errores. Pint/sintaxis PHP,
-  formato/enlaces Markdown y diff aprobados.
-- Unit/firmador anteriores 13/37 y combinada 72/217 vigentes, CI funcional luego
-  aprobado. Omision esperada baseline privado bibliografico v1 conservada.
-- No nueva conformidad Linux afirmada, ni suite completa repetida. Futuro push
-  incluye tests/Support y puede disparar Linux full automatico; no duplicarlo
-  manualmente. No se cambia workflow ni se crean scopes.
-
-## AWS y bloqueos indispensables
-
-- Release activa 8d8f31f, once migraciones. Candidata 5679e556 descargada en
-  EC2; Composer/parche/requisitos aprobados, cinco migraciones pendientes.
-  Necesita CI funcional y frontend del SHA final exacto (solo push/main).
-- Ubuntu24.04.5/systemd255.4/PG18.7/PHP8.3.6 y recursos inspeccionados vigentes.
-  www-data ya en runtime988; FPM activo con UMask0007; storage/locks2770/0660.
-  Worker lee .env sin escritura en codigo/config/vendor/bootstrap/cache.
-- Respaldo actualizado AES256 verificado y custodiado externamente en Windows;
-  restauracion aislada previa conservada. Login/PDF historico aprobados.
-- No usar nuevas cargas de web8d8f31f para el corpus: su mapa privado sigue
-  0600/0700 (2700 heredando setgid), inaccesible al worker pese a grupo/UMask.
-  Esperar activacion final y prueba nueva FPM/worker; no modificar current aqui.
-- Conservar los dos PF_ROOT fallidos; nueva sonda usa TOKEN/raiz nueva. Ningun
-  borrado/chmod de historicos ni repeticion PG/90/150 requerida por este fix.
-- Politica bytes segun siete PDF reales, proyecto/cuotas/coste y capacidad disponible.
-  Pin vacio, LINUX_OPERATIONALLY_APPROVED=false y allow_real=false conservados.
-- Tras evidencia EC2, incremento de habilitacion separado con opt-in CLI protegido,
-  luego aprobacion de primer permiso individual. Sin transporte general web.
-- Publicacion, despliegue, migraciones, permisos y Gemini reales NO ejecutados.
+- Publicacion futura y ambos CI automaticos del SHA final;
+  artefacto frontend del SHA/run aprobados. No cambiar automatismos.
+- Candidata26aceb5 preparada, publica8d8f31f; instalar SHA final directamente,
+  cinco migraciones con autorizacion/respaldo, promocion atomica UNA vez cerrada.
+  Actualizar backup antes: hubo proyecto Preflight FPM/PDF tras copia externa.
+- Nueva prueba FPM de release final y lectura/hash de PDF nuevo como worker;
+  registrar SHA solo despues. No chmod masivo de historicos ni nueva APP_KEY.
+- Comprobacion nativa LoadCredential con clave FICTICIA, copia readonly para
+  worker e inaccesible a FPM y fuente root0600. Fixture privilegiada no anadida
+  por rechazo de revision automatica; pendiente autorizacion operativa separada.
+- Conservar autoridad publica pinneada ya instalada; preparar JSON/plan y
+  drop-ins de credencial/diario, unidades inactivas y enabled=false.
+- Confirmar proyecto/cuotas/coste, siete PDF/bytes y capacidad efectiva; primer
+  paquete/firma individual e instalacion append-only. Ningun permiso emitido.
+- Autorizacion de trafico aparte; solo entonces opt-in y secuencia supervisada
+  prepare/documental/corteA/ciencia/productos/exportacion/cleanup/corteB/custodia.
+  Exit0 no prueba exito. Incertidumbre detiene avance; muerte local no acredita
+  cancelacion remota. No reenviar ni renovar un permiso para ocultarla.
+- Sin AWS, migraciones reales, workers reales ni Gemini ejecutados por Codex.

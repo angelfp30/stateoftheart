@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\FileSearch\FileSearchTrial;
 use App\Services\FileSearch\FileSearchTrialAuthorization;
 use App\Services\Operations\SupervisedTrialPacket as Packet;
+use App\Services\Operations\SupervisedTrialRuntime;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -56,6 +57,11 @@ it('exports canonical seven PDF inputs signs fictitiously and observes without a
         'file_search.operational_policy' => $packet['manifest']['policy'], 'file_search.profile' => $packet['manifest']['profile']]);
     app(FileSearchTrial::class)->attachAuthorization($verifier, 'stateoftheart-worker');
     expect(app(FileSearchTrial::class)->runId())->toBe($run->id);
+    // Observer is unscoped: no attached permission, provider config or credential.
+    app()->instance(FileSearchTrial::class, new FileSearchTrial);
+    SupervisedTrialRuntime::closeDefaults();
+    expect(config('file_search.provider_project_key'))->toBeNull()
+        ->and(config('file_search.operational_policy.max_requests_per_window'))->toBe(0);
     $args = ['packet' => $this->directory.'/packet.json', '--sha256' => hash('sha256', Packet::json($packet))];
     $this->artisan('file-search:trial-observe', $args)->expectsOutputToContain('"checkpoint":"prepared"')->assertSuccessful();
     $this->artisan('file-search:trial-observe', ['packet' => $args['packet'], '--sha256' => str_repeat('0', 64)])
@@ -64,7 +70,7 @@ it('exports canonical seven PDF inputs signs fictitiously and observes without a
     $this->artisan('file-search:trial-packet', ['project' => $project->id, '--owner' => $project->user_id,
         '--document' => AnalysisRunFixtures::ids($project), '--key' => $key, '--plan' => $this->directory.'/plan.json',
         '--out' => $this->directory.'/packet.json', '--release-sha' => str_repeat('a', 40), '--fixture' => true])->assertFailed();
-    expect(AnalysisRun::query()->count())->toBe(1)->and(FileSearchTrialAuthorization::operationallyApproved())->toBeFalse();
+    expect(AnalysisRun::query()->count())->toBe(1)->and(FileSearchTrialAuthorization::operationallyApproved())->toBeTrue()->and(config('file_search.allow_real'))->toBeFalse();
     $p = new RunFileSearch;
     $p->forceFill(['run_id' => $run->id, 'correlation_key' => (string) Str::uuid()])->save();
     $this->artisan('file-search:trial-packet', ['project' => $project->id, '--owner' => $project->user_id,

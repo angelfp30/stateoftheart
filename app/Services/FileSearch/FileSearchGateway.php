@@ -4,6 +4,7 @@ namespace App\Services\FileSearch;
 
 use App\Models\RunFileSearch;
 use App\Services\Analysis\AnalysisConfiguration;
+use App\Services\Operations\SupervisedTrialRuntime;
 use Closure;
 use GuzzleHttp\Psr7\FnStream;
 use GuzzleHttp\Psr7\NoSeekStream;
@@ -168,7 +169,7 @@ final class FileSearchGateway
             $this->require(Http::preventingStrayRequests(), FileSearchFailure::Disabled);
         }
         $this->require(OperationalPolicy::validProjectKey(config('file_search.provider_project_key')));
-        $key = config('file_search.api_key');
+        $key = app()->environment('testing') ? config('file_search.api_key') : app(SupervisedTrialRuntime::class)->apiKey();
         $this->require(is_string($key) && preg_match('/\A[\x21-\x7e]{8,256}\z/', $key) === 1);
     }
 
@@ -193,7 +194,7 @@ final class FileSearchGateway
             app(FileSearchTrial::class)->beforeTransport($this->runId, $method, $path, $this->profile, $data, $headers);
         }
         try {
-            $request = Http::withHeaders(['x-goog-api-key' => config('file_search.api_key'), 'Accept-Encoding' => 'identity', ...$headers])
+            $request = Http::withHeaders(['x-goog-api-key' => app()->environment('testing') ? config('file_search.api_key') : app(SupervisedTrialRuntime::class)->apiKey(), 'Accept-Encoding' => 'identity', ...$headers])
                 ->acceptJson()->connectTimeout($this->profile['limits']['connect_timeout_seconds'])
                 ->timeout($this->profile['limits']['request_timeout_seconds'])
                 ->withOptions([

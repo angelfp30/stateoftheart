@@ -311,9 +311,13 @@ test('signed reload never resets counters expiry phase or missing state', functi
 
 test('real operational entry is locked even if configuration is enabled and fakes exist', function () {
     Http::fake();
-    expect(FileSearchTrialAuthorization::LINUX_OPERATIONALLY_APPROVED)->toBeFalse()
+    // beforeEach deliberately enabled the testing fake profile; that flag alone grants no real scope.
+    expect(config('file_search.allow_real'))->toBeTrue();
+    expect(FileSearchTrialAuthorization::LINUX_OPERATIONALLY_APPROVED)->toBeTrue()
         ->and(fn () => FileSearchTrialAuthorization::loadReal())->toThrow(FileSearchCoordinationException::class);
     $this->artisan('file-search:trial-work', ['--operator' => 'synthetic-operator'])->assertFailed();
+    // Preserve the closed-transport assertion at the command's cleanup boundary.
+    expect(config('file_search.allow_real'))->toBeFalse();
     Http::assertNothingSent();
 });
 
@@ -349,8 +353,10 @@ test('signed approval cannot be reissued or extend its preparation window before
         expect(fn () => app(RequestFileSearchPreparation::class)->handle($run->project->user, $run))->toThrow(FileSearchCoordinationException::class, 'trial_cleanup_only')
             ->and($run->fresh()->fileSearch)->toBeNull();
         app(FileSearchDocumentClock::class)->elapsed += 3600;
+        config(['file_search.api_key' => '', 'gemini.api_key' => '']);
         expect(fn () => app(FileSearchTrial::class)->inspect($run->id))->toThrow(FileSearchCoordinationException::class, 'trial_expired_needs_review');
         app(FileSearchTrial::class)->revoke($run->id);
+        expect(app(FileSearchTrial::class)->evidence($run->id)['phase'])->toBe('revoked');
     });
     Http::assertNothingSent();
 });

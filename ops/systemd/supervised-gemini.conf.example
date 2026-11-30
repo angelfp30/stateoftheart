@@ -1,0 +1,6 @@
+# Install as a reviewed root-owned drop-in for BOTH existing trial templates.
+# No secret value in the unit or its environment. Worker can read only its runtime copy.
+[Service]
+LoadCredential=gemini-api-key:/etc/stateoftheart/gemini-api-key
+# Append only this exact existing ledger, never the authority directory.
+ReadWritePaths=/etc/stateoftheart/file-search-trial/state.jsonl

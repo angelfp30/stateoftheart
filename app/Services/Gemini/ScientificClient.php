@@ -8,6 +8,7 @@ use App\Services\Analysis\ScientificProfile;
 use App\Services\FileSearch\FileSearchTrial;
 use App\Services\FileSearch\FileSearchTrialAuthorization;
 use App\Services\FileSearch\ResourceNames;
+use App\Services\Operations\SupervisedTrialRuntime;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -96,7 +97,7 @@ final class ScientificClient
         return $response;
     }
 
-    /** Sole credential boundary; operational Linux approval remains deliberately absent.
+    /** Sole credential boundary; a live key requires the signed protected CLI scope.
      * @param  array<string,mixed>  $profile
      * @return array<string,string>
      */
@@ -107,9 +108,10 @@ final class ScientificClient
             return [];
         }
         // The deployment gate is independent of profiles, flags and key presence.
-        FileSearchTrialAuthorization::assertRealEnvironment(); // Constant false: no live traffic or credential access in this increment.
-        $key = config('gemini.api_key');
-        if (! is_string($key) || preg_match('/\A[\x21-\x7e]{8,256}\z/', $key) !== 1) {
+        FileSearchTrialAuthorization::assertRealEnvironment();
+        $key = app(SupervisedTrialRuntime::class)->apiKey();
+        // The protected reader has a native string return type; retain the exact credential format check.
+        if (preg_match('/\A[\x21-\x7e]{8,256}\z/', $key) !== 1) {
             throw new ScientificFailure('scientific_credentials_unavailable');
         }
 

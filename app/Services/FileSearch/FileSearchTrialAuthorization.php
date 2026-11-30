@@ -2,6 +2,7 @@
 
 namespace App\Services\FileSearch;
 
+use App\Services\Operations\SupervisedTrialRuntime;
 use Closure;
 use Illuminate\Support\Facades\Http;
 use Throwable;
@@ -9,10 +10,10 @@ use Throwable;
 /** Verifier only: the approval private key must never be available to this application. */
 final class FileSearchTrialAuthorization
 {
-    // Deliberately unprovisioned. Changing config/env cannot approve the Linux deployment.
-    public const LINUX_OPERATIONALLY_APPROVED = false;
+    // Host Linux conformance accredited on 2026-11-30. Final-release FPM approval is a separate closed opt-in.
+    public const LINUX_OPERATIONALLY_APPROVED = true;
 
-    private const AUTHORITY_SHA256 = '';
+    private const AUTHORITY_SHA256 = 'fbe3e0798bfcd2a637d0306be83561f3ef8268ea8e051dcecbc8af021001c069';
 
     private const ROOT = '/etc/stateoftheart/file-search-trial';
 
@@ -59,13 +60,17 @@ final class FileSearchTrialAuthorization
             || config('file_search.allow_real') !== true || app()->environment('testing')) {
             throw new FileSearchCoordinationException('trial_linux_not_approved');
         }
-        // Effective ownership, append-only attributes and process-group containment must
-        // be validated before the constant above may change in a later reviewed increment.
+        app(SupervisedTrialRuntime::class)->assertActive();
     }
 
     public static function operationallyApproved(): bool
     {
         return self::LINUX_OPERATIONALLY_APPROVED;
+    }
+
+    public static function authoritySha256(): string
+    {
+        return self::AUTHORITY_SHA256;
     }
 
     private static function assertTesting(): void

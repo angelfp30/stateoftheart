@@ -16,7 +16,7 @@ it('validates seven articles and verifies a fictitious encrypted offline signatu
     $summary = Packet::verify($packet, $envelope, $public, hash('sha256', $public));
     expect($summary['documents'])->toBe(7)->and($summary['corpus_bytes'])->toBe(700)
         ->and($summary['budgets']['total'])->toBe(145)->and($summary['preparation_twelve_reads_each_plus_C6_margin'])->toBe(114)
-        ->and($envelope['purpose'])->toBe('file-search-fictitious-v1')->and(FileSearchTrialAuthorization::operationallyApproved())->toBeFalse();
+        ->and($envelope['purpose'])->toBe('file-search-fictitious-v1')->and(FileSearchTrialAuthorization::operationallyApproved())->toBeTrue()->and(config('file_search.allow_real'))->toBeFalse();
 });
 
 it('rejects changed identity fingerprint budgets timing volume or scientific contract', function (Closure $change) {
@@ -71,7 +71,7 @@ it('requires individual approval encrypted key password and pinned authority', f
     expect(fn () => Packet::verify($p, $e, $public, hash('sha256', $public)))->toThrow(RuntimeException::class, 'envelope_signature');
     $live = $p;
     $live['manifest']['scientific_profile'] = ScientificProfile::providerSnapshot(7, 'live');
-    expect(fn () => Packet::sign($live, $private, $password, $public, F::approval($live), false))->toThrow(RuntimeException::class, 'live_signing_not_approved');
+    expect(fn () => Packet::sign($live, $private, $password, $public, F::approval($live), false))->toThrow(RuntimeException::class, 'live_authority_not_approved');
 });
 
 it('runs the offline CLI without booting Laravel and never replaces output', function () {

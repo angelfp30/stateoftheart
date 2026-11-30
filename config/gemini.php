@@ -1,8 +1,8 @@
 <?php
 
 return [
-    'api_key' => env('GEMINI_API_KEY', ''),
-    'allow_real' => env('GEMINI_PROBE_ALLOW_REAL', false),
+    'api_key' => '', // Credentials are delivered only to supervised CLI units, never cached.
+    'allow_real' => false, // General probes and web transport remain closed.
     'model' => 'gemini-4-hydrogen',
     'candidates' => ['gemini-4-hydrogen', 'gemini-3.8-flash'],
     'embedding_model' => 'models/gemini-embedding-2',

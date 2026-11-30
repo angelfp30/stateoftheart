@@ -6,8 +6,13 @@
 
 Actualizacion recibida el 30 de noviembre de 2026: el responsable ejecuto y
 aprobo en EC2 contencion/PG 90 y 150 s y autoridad/diario append-only bajo
-systemd. Esta informacion sustituye los pendientes anteriores, sin afirmar que
-la sonda de discos haya aprobado: fallo al empezar web. Codex no ejecuta AWS.
+systemd. La sonda corregida 08b2345308e84aaca02363f4 aprobo web/worker/verify
+en los tres discos, incluido DOCX 0660 y controles negativos. Grupo 988 y
+UMask=0007 comprobados en un hijo FPM real. Falta comprobar nuevas cargas con
+la release final: la publica anterior aun crea 0600/2700.
+[Habilitacion vigente](HABILITACION_GEMINI_SUPERVISADA.md): reutilizar estas
+evidencias; entrega de credencial systemd y prueba FPM final siguen pendientes.
+Codex no ejecuta AWS.
 Instalaciones o repeticiones adicionales requieren autorizacion operativa aparte.
 Codex no accede a AWS. No ejecutar migraciones/pruebas reconstructivas sobre la
 BD de aplicacion ni convertir las sondas siguientes en una aprobacion automatica.
@@ -24,9 +29,9 @@ group runtime 988 creado y www-data incorporado como grupo suplementario;
 FPM activo con UMask=0007 configurada. Runtime/locks ajustados a 2770/0660;
 worker lee .env pero no escribe codigo/config/vendor/bootstrap/cache.
 Comprobar identidades efectivas durante la sonda; no repetir instalaciones ya realizadas.
-Release publica 8d8f31f, once migraciones; candidata 5679e556 con Composer,
+Release publica 8d8f31f, once migraciones; candidata 26aceb5 con Composer,
 parche PDF y requisitos aprobados, cinco migraciones pendientes. CI funcional
-8aa3466 y Linux completo aprobados segun responsable. Backup actualizado AES256
+26aceb5 y Linux completo aprobados segun responsable. Backup actualizado AES256
 verificado y custodiado externamente en Windows, mas restauracion aislada previa;
 no repetir esos pasos sin un cambio que invalide la evidencia. Login y descarga
 historica aprobados despues del mantenimiento.

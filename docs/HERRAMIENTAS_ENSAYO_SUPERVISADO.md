@@ -2,6 +2,7 @@
 
 > Decision vigente: herramientas CLI en la plataforma AWS existente, misma BD,
 > storage y propietario, con interfaz para el video. No exige segunda instalacion.
+> Habilitacion vigente: [opt-in protegido](HABILITACION_GEMINI_SUPERVISADA.md).
 > Ver [integracion](INTEGRACION_AWS_SUPERVISADA.md) y
 > [ingesta/exportacion](CORPUS_CLI_PRIVADO.md). Transporte cerrado.
 
@@ -27,10 +28,11 @@ instala ni habilita. Primer corpus prioritario; capacidad acumulada intacta.
   conservarla ademas fuera de EC2 y de carpetas sincronizadas/publicas.
   La contrasena se usa transitoriamente en memoria; PowerShell no garantiza
   borrado fisico de todas sus copias administradas.
-- La firma live esta bloqueada mientras operationallyApproved sea false.
+- La firma live requiere aprobacion Linux y la autoridad cuyo pin esta en codigo.
   --fixture solo firma el proposito ficticio, inutil para transporte real.
   verify --archive yes permite verificar historicos vencidos; nunca firmarlos
-  ni renovar su vigencia. No se ha generado ninguna autoridad real.
+  ni renovar su vigencia. La autoridad real fue generada externamente por el
+  responsable; no se ha emitido ningun permiso real en este incremento.
 - file-search:trial-observe consulta BD/cortes canonicos; no avanza, recupera,
   autoriza ni interpreta exit=0 de un daemon como exito. checkpoint=halt ante
   identidad/evidencia ausente, vencimiento, incertidumbre o estados de revision.
@@ -190,13 +192,21 @@ cambiar su inode; cierre previo verificado con trial-observe, productos y cortes
 A/B; diario previo revoked, sin intentos ambiguos. Si falta cualquiera, parar.
 La lectura de un corte B no prueba por si sola muerte local o cancelacion remota.
 
-Solo si /etc/stateoftheart/file-search-trial NO existe, instalar por primera vez:
+Para el primer ensayo, AUTH ya contiene la autoridad publica real instalada y
+verificada por el responsable. Conservarla; el siguiente bloque exige esa raiz
+protegida, coteja el pin y RECHAZA cualquier archivo de permiso/diario previo.
+No ejecutar sobre un conjunto sintetico/activo/incierto ni sobrescribir authority.pub:
 
 ```bash
 AUTH=/etc/stateoftheart/file-search-trial
-sudo test ! -e "$AUTH"
-sudo install -d -o root -g stateoftheart-runtime -m 0750 "$AUTH"
-sudo install -o root -g stateoftheart-runtime -m 0640 "$STAGED/authority.pub" "$AUTH/authority.pub"
+sudo test -d "$AUTH"
+sudo test ! -L "$AUTH"
+INSTALLED_PIN=$(sudo sha256sum "$AUTH/authority.pub")
+test "${INSTALLED_PIN%% *}" = "$PIN"
+for name in approved.json approved.sha256 packet.json state.jsonl; do
+  sudo test ! -e "$AUTH/$name"
+  sudo test ! -L "$AUTH/$name"
+done
 sudo install -o root -g stateoftheart-runtime -m 0640 "$STAGED/approved.json" "$AUTH/approved.json"
 sudo install -o root -g stateoftheart-runtime -m 0640 "$STAGED/approved.sha256" "$AUTH/approved.sha256"
 sudo install -o root -g stateoftheart-runtime -m 0640 "$STAGED/packet.json" "$AUTH/packet.json"
@@ -212,8 +222,9 @@ sintetica equivalente. No probar append agregando basura al diario real.
 Instalar tambien los EnvironmentFile document-RUN.env/science-RUN.env con
 TRIAL_OPERATOR=stateoftheart-worker y los drop-ins existentes que permiten
 ReadWritePaths=solo-el-diario, nunca todo el directorio de autoridad. Propietario
-root, sin escritura para worker; credenciales futuras solo en entorno protegido
-CLI, sin stdout ni contrasenas de firma/GPG en archivos.
+root, sin escritura para worker. Credencial API mediante LoadCredential en el
+[procedimiento vigente](HABILITACION_GEMINI_SUPERVISADA.md), nunca Environment,
+.env, cache ni FPM; contrasenas de firma/GPG fuera de archivos.
 
 Para corpus siguientes NO repetir install sobre AUTH existente. Primero cerrar,
 custodiar y archivar INTEGRO AUTH anterior (incluye todos los bytes del diario,
@@ -222,7 +233,8 @@ BD/APP_KEY respaldados y copia externa cifrada verificada. Mantener archivo
 root-only; verificar copias antes de retirar el directorio activo. Quitar +a
 al diario cerrado solo durante su movimiento administrativo controlado y
 reponerlo en el archivo; nunca truncar/reutilizar el inode para el nuevo run.
-El nuevo AUTH se instala vacio con un permiso/diario NUEVOS. No archivar ni
+El administrador prepara el nuevo AUTH protegido con la misma autoridad publica
+pinneada y luego un permiso/diario NUEVOS. No archivar ni
 reemplazar nada con estado incierto. La custodia externa es obligatoria antes
 de retirar el activo anterior; no basta que exista otra copia en la misma EC2.
 
@@ -248,19 +260,27 @@ observe_trial() {
 ```
 
 En la misma sesion supervisada, definir el envoltorio finito siguiente. Solo
-invoca acciones existentes; no consulta ni decide transiciones por su cuenta:
+invoca acciones existentes; no consulta ni decide transiciones por su cuenta.
+Las acciones locales omiten LoadCredential: conservan opt-in/configuracion y
+permiso firmado, pero no necesitan API key. Prepare/cleanup si la necesitan;
+los dos daemons conservan su LoadCredential obligatorio:
 
 ```bash
 trial_step() {
-  local action="$1"
+  local action="$1" token
+  local -a credential=()
   shift
   [[ "$RUN" =~ ^[1-9][0-9]*$ ]] || return 2
   case "$action" in
-    prepare|products|cleanup|recover|science-recover|stop|revoke|cut-a|cut-b) ;;
+    prepare|cleanup) credential=(-p LoadCredential=gemini-api-key:/etc/stateoftheart/gemini-api-key) ;;
+    products|recover|science-recover|stop|revoke|cut-a|cut-b) ;;
     *) return 2 ;;
   esac
+  token=$(tr -d "-" </proc/sys/kernel/random/uuid) || return
+  token=${token:0:24}
+  [[ "$token" =~ ^[a-f0-9]{24}$ ]] || return 2
   sudo systemd-run --wait --pipe --collect --service-type=exec \
-    --unit="stateoftheart-step-${RUN}-$(date +%s%N)" \
+    --unit="stateoftheart-trial-${token}" \
     -p User=stateoftheart-worker -p Group=stateoftheart-runtime -p UMask=0007 \
     -p RuntimeMaxSec=90s -p TimeoutStopSec=1s -p KillMode=control-group \
     -p KillSignal=SIGKILL -p SendSIGKILL=yes -p Restart=no \
@@ -269,6 +289,8 @@ trial_step() {
     -p ProtectSystem=strict -p PrivateTmp=yes -p "WorkingDirectory=$APP" \
     -p "EnvironmentFile=/etc/stateoftheart/document-${RUN}.env" \
     -p "ReadWritePaths=/var/www/stateoftheart/shared/storage $AUTH/state.jsonl" \
+    "${credential[@]}" \
+    --setenv=APP_ENV=production \
     --setenv="PGOPTIONS=-c client_connection_check_interval=250ms -c application_name=sota:step:$RUN:$action" \
     /usr/bin/php "$APP/artisan" file-search:trial-work --operator=stateoftheart-worker --action="$action" "$@"
 }
@@ -343,6 +365,9 @@ El observador declara os_termination_verified=false: comprobar muerte del SO,
 backends/locks y custodia por separado. Archivar y completar la ficha; solo
 entonces otro corpus con nuevo run/KEY/permiso/diario/presupuesto.
 
+Para el primer corpus cargado por WEB no usar export-corpus: exige recibo de
+ingesta CLI. No reimportar ni fabricar ese recibo. Ver
+[ruta web y custodia administrativa](HABILITACION_GEMINI_SUPERVISADA.md#carga-web-y-exportacion-del-primer-corpus).
 La descarga normal DOCX/HTML/JSON usa autenticacion/propietario por HTTPS.
 Cortes, recibos y ledger se extraen administrativamente de storage privado,
 cifrados, sin cambiar permisos ni crear rutas publicas. Como Instance Connect

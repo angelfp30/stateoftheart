@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Services\FileSearch\FileSearchTrial;
 use App\Services\FileSearch\FileSearchTrialWorker;
+use App\Services\Operations\SupervisedTrialRuntime;
 use App\Services\Operations\SystemdWorkerBoundary;
 use App\Support\TestingDatabaseGuard;
 use Carbon\CarbonImmutable;
@@ -26,6 +27,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(FileSearchTrial::class);
         $this->app->singleton(FileSearchTrialWorker::class);
         $this->app->singleton(SystemdWorkerBoundary::class);
+        $this->app->singleton(SupervisedTrialRuntime::class);
     }
 
     /**
@@ -33,6 +35,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        if (! $this->app->environment('testing')) {
+            SupervisedTrialRuntime::closeDefaults(); // Discard stale enabled flags/keys from older caches, including FPM.
+        }
         $this->configureDefaults();
         $this->app->setLocale('es');
         config(['app.name' => 'State of the Art']);

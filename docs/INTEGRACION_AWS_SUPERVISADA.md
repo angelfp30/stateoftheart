@@ -1,5 +1,9 @@
 # Integracion AWS y primer corpus supervisado
 
+> Actualizacion del 30/11: [habilitacion supervisada](HABILITACION_GEMINI_SUPERVISADA.md)
+> sustituye los pendientes historicos de pin, aprobacion Linux y opt-in.
+> La prueba FPM de la release final y el permiso individual siguen pendientes.
+
 Decision vigente del responsable, 29 de noviembre de 2026. El primer corpus
 completo y el video de la interfaz son prioritarios; los expertos reciben
 materiales exportados. Los 25 corpus siguen planificados, sin exigir completarlos

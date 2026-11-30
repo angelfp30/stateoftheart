@@ -3,7 +3,7 @@
 use App\Services\FileSearch\OperationalPolicy;
 
 return [
-    // B supplies a transport contract, but real requests still require future authorization.
+    // Only the protected per-command CLI scope may opt in; never config:cache or .env.
     'allow_real' => false,
     // Permission rehearsal only. No environment variable and no live issuer.
     'simulate_trial' => false,
@@ -15,7 +15,7 @@ return [
     'simulate_inventory_verification' => false,
     // D is manual and testing-only; never enabled through the environment.
     'simulate_cleanup' => false,
-    'api_key' => env('GEMINI_API_KEY', ''),
+    'api_key' => '', // Credentials are delivered only to supervised CLI units, never cached.
     // Set explicitly for a future authorized deployment; never infer from an API key.
     'provider_project_key' => null,
     // Zero capacity and an unset interval authorize no remote preparation.

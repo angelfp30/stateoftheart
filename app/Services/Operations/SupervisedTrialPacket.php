@@ -118,7 +118,8 @@ final class SupervisedTrialPacket
     public static function sign(array $packet, #[\SensitiveParameter] string $privatePem, #[\SensitiveParameter] string $password, string $publicPem, string $approval, bool $fixture): array
     {
         $summary = self::validate($packet, new DateTimeImmutable('now'), $fixture);
-        self::need($fixture || FileSearchTrialAuthorization::operationallyApproved(), 'live_signing_not_approved');
+        self::need($fixture || (FileSearchTrialAuthorization::operationallyApproved()
+            && hash_equals(FileSearchTrialAuthorization::authoritySha256(), hash('sha256', $publicPem))), 'live_authority_not_approved');
         self::need($approval === 'APROBAR '.$summary['run'].' '.hash('sha256', self::json($packet)), 'individual_approval_required');
         self::need(str_contains($privatePem, '-----BEGIN ENCRYPTED PRIVATE KEY-----') && $password !== '', 'encrypted_private_key_required');
         $key = @openssl_pkey_get_private($privatePem, $password);

@@ -120,7 +120,7 @@ test('integrated contract rejects wrong signed bindings', function (string $fiel
 
 test('real loaders and operative commands remain closed even with flags enabled', function () {
     config(['file_search.allow_real' => true, 'gemini.allow_real' => true]);
-    expect(FileSearchTrialAuthorization::operationallyApproved())->toBeFalse();
+    expect(FileSearchTrialAuthorization::operationallyApproved())->toBeTrue();
     expect(fn () => FileSearchTrialAuthorization::loadReal())->toThrow(FileSearchCoordinationException::class);
     foreach (['prepare', 'science-work', 'science-recover', 'cleanup'] as $action) {
         $this->artisan('file-search:trial-work', ['--action' => $action, '--operator' => 'synthetic-operator'])->assertExitCode(1);

@@ -83,7 +83,7 @@ test('export preserves partial and complete provenance private materials and ori
         expect(Artisan::call('scientific:export-corpus', [...$arguments, '--out' => $directory.'/corrupt', '--fixture' => true]))->toBe(1);
         expect(is_dir($directory.'/corrupt'))->toBeFalse();
         expect(Http::recorded()->count())->toBe($before);
-        expect(FileSearchTrialAuthorization::LINUX_OPERATIONALLY_APPROVED)->toBeFalse();
+        expect(FileSearchTrialAuthorization::LINUX_OPERATIONALLY_APPROVED)->toBeTrue()->and(config('file_search.allow_real'))->toBeFalse();
     } finally {
         app('files')->deleteDirectory($directory);
     }
