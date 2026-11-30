@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\CreateProject;
 use App\Actions\DeleteProject;
 use App\Enums\DocumentStatus;
 use App\Enums\ProjectStatus;
@@ -11,7 +12,6 @@ use App\Http\Requests\Projects\StoreProjectRequest;
 use App\Http\Requests\Projects\UpdateProjectRequest;
 use App\Models\Document;
 use App\Models\Project;
-use App\Models\User;
 use App\Services\Analysis\AnalysisPresentation;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -49,12 +49,7 @@ class ProjectController extends Controller
 
     public function store(StoreProjectRequest $request): RedirectResponse
     {
-        $project = DB::transaction(function () use ($request): Project {
-            $user = User::query()->whereKey($request->user()->getKey())->lockForUpdate()->firstOrFail();
-            Gate::forUser($user)->authorize('create', Project::class);
-
-            return $user->projects()->create($request->safe()->only(['title', 'research_topic']));
-        });
+        $project = app(CreateProject::class)->handle($request->user(), $request->safe()->only(['title', 'research_topic']));
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Proyecto creado.']);
 
         return to_route('projects.show', $project);

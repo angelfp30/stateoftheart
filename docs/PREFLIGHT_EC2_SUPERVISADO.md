@@ -1,8 +1,13 @@
 # Preflight EC2 supervisado con transporte cerrado
 
+> Preflight de la release CLI privada. Ver [instalacion minima](CORPUS_CLI_PRIVADO.md).
+> Rutas experimentales explicitas; current publico y su runtime no son escribibles.
+> Reutilizar la evidencia append-only recibida y repetir solo tras cambios de
+> instalacion que la invaliden. Ninguna sonda crea permisos o trafico real.
+
 Preparado para revision; NINGUN comando de este documento se ha ejecutado en AWS.
 La inspeccion de solo lectura esta autorizada al responsable. Crear recursos
-sinteticos, instalar permisos/unidades o cambiar FPM necesita autorizacion aparte.
+sinteticos e instalar permisos/unidades necesitan autorizacion aparte; FPM no se modifica.
 Codex no accede a AWS. No ejecutar migraciones/pruebas reconstructivas sobre la
 BD de aplicacion ni convertir las sondas siguientes en una aprobacion automatica.
 
@@ -14,8 +19,8 @@ extensiones necesarias/PCNTL/POSIX disponibles, cgroup v2/ext4; RAM 1.9 GiB
 ni repetir esas inspecciones salvo cambio efectivo o al comprobar la release final.
 
 deploy UID/GID 1001; www-data 33; worker 999 sin login/grupos adicionales;
-group runtime 988 ya creado. No crear identidades otra vez. PENDIENTES www-data
-como miembro runtime, permisos compartidos, UMask FPM, unidades y release activa.
+group runtime 988 ya creado. No modificar FPM ni grupos de www-data: la candidata
+privada solo usa CLI. Codigo/ancestros readonly; configuracion y storage privados.
 Release recibida 8d8f31f, once migraciones aplicadas. Backup cifrado anterior
 con checksum y restauracion aislada aprobados; faltan copia externa y backup
 actualizado previo a despliegue/migraciones. No es necesario repetir restauracion
@@ -28,35 +33,28 @@ Environment de systemd, contrasenas, diarios completos ni contenido documental.
 Usar APP para la release candidata protegida e inactiva, cuando exista:
 
 ```bash
-APP=/var/www/stateoftheart/current
+APP=/var/www/stateoftheart-experiment/releases/SHA_APROBADO
 readlink -f "$APP"
-getent passwd deploy www-data stateoftheart-worker
+getent passwd deploy stateoftheart-worker
 getent group stateoftheart-runtime
 id stateoftheart-worker
-id www-data
 namei -l "$APP/artisan" "$APP/vendor/autoload.php" "$APP/bootstrap/cache"
-namei -l /var/www/stateoftheart/shared/.env /var/www/stateoftheart/shared/storage
-stat -c '%a %U %G %n' /var/www/stateoftheart/shared/storage/app/private
-find /var/www/stateoftheart/shared/storage/app/private -maxdepth 1 -type d -printf '%m %u %g %p\n'
-systemctl show php8.3-fpm.service -p UMask -p ActiveState
-ps -eo pid,euser,egroup,comm | awk '$4 ~ /^php-fpm/ {print}'
+namei -l /etc/stateoftheart/experiment/app.env "$APP/storage"
+stat -c '%a %U %G %n' "$APP/storage/app/private"
+getfacl -p "$APP/storage/app/private"
 ```
 
-Para cada PID de un hijo FPM (NO solo el master root), inspeccionar
-/proc/PID/status: Uid/Gid/Groups/Umask. El grupo 988 debe estar realmente cargado
-tras reinicio autorizado; id www-data solo describe el catalogo, no procesos ya
-iniciados. UMask 0007. Revisar getfacl -p en ancestros, storage, documents,
-scientific-products y carpetas de locks; no basta stat si hay ACLs. documents
-sigue siendo directorio real, nunca enlace publico. No chmod/chown masivo.
+Comprobar UID/GID/Groups/Umask del proceso CLI efectivo en /proc/PID/status,
+no solo el catalogo de usuarios; grupo 988 y umask 0007. Revisar ACLs y destinos
+reales. documents sigue siendo un directorio real, sin exposicion web.
 
 ```bash
-sudo -u stateoftheart-worker test -r "$APP/artisan"
-sudo -u stateoftheart-worker test ! -w "$APP/artisan"
-sudo -u stateoftheart-worker test ! -w "$(readlink -f "$APP")"
-sudo -u stateoftheart-worker test ! -w /var/www/stateoftheart
-sudo -u stateoftheart-worker test ! -w /var/www/stateoftheart/releases
-sudo -u stateoftheart-worker test -r /var/www/stateoftheart/shared/.env
-sudo -u www-data test -r /var/www/stateoftheart/shared/.env
+sudo -u stateoftheart-worker -g stateoftheart-runtime test -r "$APP/artisan"
+sudo -u stateoftheart-worker -g stateoftheart-runtime test ! -w "$APP/artisan"
+sudo -u stateoftheart-worker -g stateoftheart-runtime test ! -w "$(readlink -f "$APP")"
+sudo -u stateoftheart-worker -g stateoftheart-runtime test ! -w /var/www/stateoftheart-experiment
+sudo -u stateoftheart-worker -g stateoftheart-runtime test ! -w /var/www/stateoftheart-experiment/releases
+sudo -u stateoftheart-worker -g stateoftheart-runtime test -r /etc/stateoftheart/experiment/app.env
 ```
 
 Ampliar los dos controles de escritura a app, config, bootstrap/cache, vendor,
@@ -84,15 +82,15 @@ cerrado (solo consulta), sin ejecutar migrate. Mantener APP_KEY estable.
 
 ## Prerrequisitos de instalacion pendientes (autorizacion separada)
 
-- Agregar solamente www-data al grupo runtime y reiniciar FPM controladamente;
-  UMask 0007 efectiva. Confirmar identidad worker/grupo988 y ausencia de sudo.
+- No cambiar grupos/UMask/FPM de la web. Group=stateoftheart-runtime en las
+  unidades privadas, identidad worker y ausencia de sudo efectivos.
 - Release/ancestros/config/cache readonly para worker; .env persistente 0640
   legible por runtime; no cambiar APP_KEY. Autoridad/journal con contrato root-owned.
 - Storage privado compartido 0660/2770, ACL sin acceso de otros; precrear
   app/private/document-locks y file-search-locks como directorios setgid. No
   cambiar inode de locks activos ni chmod de archivos ajenos desde un worker.
 - Instalar plantillas originales y drop-ins readonly, solo ledger RW; no iniciar
-  workers reales. Composer --no-dev del lockfile + parche PDF, frontend exacto,
+  workers reales. Composer --no-dev del lockfile + parche PDF, sin frontend,
   dependencias ya requeridas y migraciones funcionales pendientes tras backup.
 - Para PG sintetico, disponer de stateoftheart_testing aislada y login de prueba
   sin administracion ni privilegios sobre tablas de aplicacion. Las sondas NO
@@ -108,9 +106,9 @@ en bash con set -euo pipefail; conservar stdout en evidencia privada.
 
 ```bash
 TOKEN=$(cat /proc/sys/kernel/random/uuid | tr -d '-' | cut -c1-24)
-PF_ROOT=/var/www/stateoftheart/shared/storage/framework/testing/private-runtime-$TOKEN
+PF_ROOT=/var/www/stateoftheart-experiment/shared/storage/framework/testing/private-runtime-$TOKEN
 sudo install -d -o root -g stateoftheart-runtime -m 2770 "$PF_ROOT"
-web_props=(-p User=www-data -p Group=www-data -p SupplementaryGroups=stateoftheart-runtime)
+web_props=(-p User=deploy -p Group=stateoftheart-runtime)
 worker_props=(-p User=stateoftheart-worker -p Group=stateoftheart-runtime)
 common=(-p UMask=0007 -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p AmbientCapabilities=
   -p ProtectSystem=strict -p KillMode=control-group -p KillSignal=SIGKILL -p SendSIGKILL=yes
@@ -132,10 +130,9 @@ creacion exclusiva, publicacion atomica en ambos sentidos y DOCX 0660. La sonda
 no acepta un put parcialmente fallido como exito. El ultimo paso se ejecuta con
 el mismo UID creador web para restaurar solo la sonda negativa.
 
-Esto prueba permisos con identidades de FPM/worker y namespace real. Registrar
-actual_php_fpm_request=false; complementar con /proc del FPM activo y una
-subida/descarga sintetica autorizada por la UI existente, sin nuevos endpoints
-ni Gemini. No confundir ejecucion CLI como www-data con una peticion FPM real.
+Esto prueba permisos con deploy/worker y namespace real; los nombres web de la
+fixture son etiquetas historicas. No se usa www-data, FPM ni peticion web.
+Registrar actual_php_fpm_request=false; no se acredita ni se necesita FPM.
 
 ## Autoridad readonly y diario append-only sinteticos
 
@@ -243,8 +240,8 @@ hashes/evidencia antes de limpiar exclusivamente estos directorios sinteticos.
 
 ## Criterio de salida y limites
 
-La evidencia EC2 incluye SHA real de candidata, versiones, identidades, FPM
-activo, permisos/ACL/inodes, ledger sintetico append-only, unidades/cgroups,
+La evidencia EC2 incluye SHA real de candidata, versiones, identidades CLI
+activas, permisos/ACL/inodes, ledger sintetico append-only, unidades/cgroups,
 plazos y backend desaparecido antes del desbloqueo. Reutiliza CI para ciclo
 Laravel, locks adversariales, redelivery, generaciones y recibos; cualquier
 incompatibilidad real EC2 bloquea habilitacion. Las sondas preparadas hoy NO

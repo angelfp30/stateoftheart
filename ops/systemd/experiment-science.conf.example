@@ -1,0 +1,11 @@
+# Reviewed example only: replace REPLACE_SHA before installation. Never use current.
+[Service]
+WorkingDirectory=/var/www/stateoftheart-experiment/releases/REPLACE_SHA
+ExecStart=
+ExecStart=/usr/bin/php /var/www/stateoftheart-experiment/releases/REPLACE_SHA/artisan file-search:trial-work --operator=${TRIAL_OPERATOR} --action=science-work
+EnvironmentFile=
+EnvironmentFile=/etc/stateoftheart/experiment/app.env
+EnvironmentFile=/etc/stateoftheart/science-%i.env
+Environment=APP_ENV=production LARAVEL_STORAGE_PATH=/var/www/stateoftheart-experiment/shared/storage
+ReadWritePaths=
+ReadWritePaths=/var/www/stateoftheart-experiment/shared/storage /etc/stateoftheart/file-search-trial/state.jsonl

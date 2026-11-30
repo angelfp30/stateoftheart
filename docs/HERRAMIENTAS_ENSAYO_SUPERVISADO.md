@@ -1,5 +1,9 @@
 # Herramientas del ensayo supervisado
 
+> Modalidad CLI privada aprobada: ver [ingesta, exportacion e instalacion](CORPUS_CLI_PRIVADO.md).
+> No se actualiza current publico, frontend, FPM, Nginx, HTTPS o SMTP. Primer
+> corpus prioritario; capacidad acumulada intacta. No significa habilitacion real.
+
 Incremento separado basado en cc25a92823081598aa9dd45ba0fe9916e6d57d81.
 Rama feat/supervised-trial-tools, worktree hermano; no integra ni modifica
 fix/linux-boundary-conformance o main. Modalidad aprobada por el responsable;
@@ -120,9 +124,9 @@ PLAN y OUT_PARENT estan preparados con lectura/escritura minima para el worker.
 Los valores PROYECTO/PROPIETARIO/D1..D7 y SHA son los revisados por el operador:
 
 ```bash
-APP=/var/www/stateoftheart/current
+APP=/var/www/stateoftheart-experiment/releases/SHA_APROBADO
 PLAN=/etc/stateoftheart/trial-plan.json
-OUT_PARENT=/var/www/stateoftheart/shared/storage/app/private/trial-packets
+OUT_PARENT=/var/www/stateoftheart-experiment/shared/storage/app/private/trial-packets
 KEY=$(cat /proc/sys/kernel/random/uuid)
 SHA=$(basename "$(readlink -f "$APP")")
 sudo -u stateoftheart-worker /usr/bin/php "$APP/artisan" file-search:trial-packet "$PROYECTO" \
@@ -235,7 +239,7 @@ observe_trial() {
     -p User=stateoftheart-worker -p Group=stateoftheart-runtime -p UMask=0007 \
     -p RuntimeMaxSec=15s -p TimeoutStopSec=1s -p KillMode=control-group -p KillSignal=SIGKILL \
     -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p AmbientCapabilities= \
-    -p ProtectSystem=strict -p "ReadWritePaths=/var/www/stateoftheart/shared/storage" \
+    -p ProtectSystem=strict -p "ReadWritePaths=/var/www/stateoftheart-experiment/shared/storage" \
     -p "EnvironmentFile=/etc/stateoftheart/document-${RUN}.env" \
     --setenv="PGOPTIONS=-c client_connection_check_interval=250ms -c application_name=sota:step:$RUN:observe" \
     /usr/bin/php "$APP/artisan" file-search:trial-observe \
@@ -264,7 +268,7 @@ trial_step() {
     -p ProtectControlGroups=yes -p ProtectKernelTunables=yes -p ProtectKernelModules=yes -p Delegate=no \
     -p ProtectSystem=strict -p PrivateTmp=yes -p "WorkingDirectory=$APP" \
     -p "EnvironmentFile=/etc/stateoftheart/document-${RUN}.env" \
-    -p "ReadWritePaths=/var/www/stateoftheart/shared/storage $AUTH/state.jsonl" \
+    -p "ReadWritePaths=/var/www/stateoftheart-experiment/shared/storage $AUTH/state.jsonl" \
     --setenv="PGOPTIONS=-c client_connection_check_interval=250ms -c application_name=sota:step:$RUN:$action" \
     /usr/bin/php "$APP/artisan" file-search:trial-work --operator=stateoftheart-worker --action="$action" "$@"
 }
@@ -382,7 +386,7 @@ esquema ni tenga validez cientifica. Registrar/evaluar resultados reales aparte.
 
 1. CI boundary aprobado; luego blocked y scientific paralelos, mismo SHA,
    runners/BD separadas; conservar full/funcional automaticos al integrar.
-2. Preparar release candidata inactiva con Composer lock/parche/artefacto exactos,
+2. Preparar release candidata inactiva con Composer lock/parche exactos (sin frontend),
    transporte cerrado. Instalar y acreditar identidades/permisos/unidades mediante
    [preflight aislado](PREFLIGHT_EC2_SUPERVISADO.md), con autorizacion aparte.
 3. Obtener evidencia EC2 suficiente ANTES de cambiar la constante. Revisar
@@ -397,14 +401,14 @@ esquema ni tenga validez cientifica. Registrar/evaluar resultados reales aparte.
    web ni workers generales. La API key futura se entrega al CLI por entorno
    protegido, nunca al firmador ni al repositorio.
 5. CI del incremento, revision y preparacion de release final; comprobar que
-   respecto a candidata solo cambia el incremento revisado, artefacto de su SHA,
-   y activar current UNA vez con backup actualizado/copia externa previa.
+   respecto a candidata solo cambia el incremento revisado; fijar su SHA en los
+   drop-ins privados con backup/copia externa previos. No cambiar current publico.
    Reusar pruebas vigentes segun impacto; verificar las barreras finales antes
    del opt-in individual. Preparar candidata no exige desplegarla como activa.
 
 Permanecen false/empty las constantes actuales y allow_real=false. La plantilla
 no modifica config, no habilita los gates y no constituye politica aprobada.
-La instalacion administrativa, preflight EC2, cambios de grupo/FPM/unidades,
+La instalacion administrativa, preflight EC2, permisos y unidades privadas,
 backup/migraciones pendientes, autoridad/pin/config y cada permiso/consentimiento
 real requieren autorizacion posterior; publicar esta rama no los autoriza.
 
