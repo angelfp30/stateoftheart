@@ -43,9 +43,9 @@ final class FileSearchTrialWorker
     }
 
     /** Shared by the locked command and the Linux fake-HTTP operational fixture.
-     * @return array<string, int|string>
+     * @return array<string, bool|int|string>
      */
-    public function daemonArguments(int $runId, bool $science = false): array
+    public function daemonArguments(int $runId, bool $science = false, bool $oneJob = false): array
     {
         $this->assertRun($runId);
 
@@ -64,7 +64,7 @@ final class FileSearchTrialWorker
 
         return ['--name' => $name, 'connection' => 'file_search_trial',
             '--queue' => 'file-search-trial-'.$runId, '--timeout' => 90, '--tries' => 1,
-            '--sleep' => 1, '--max-time' => 10800];
+            '--sleep' => 1, '--max-time' => 10800, ...($oneJob ? ['--max-jobs' => 1, '--stop-when-empty' => true] : [])];
     }
 
     public function assertScientificJob(AdvanceScientificProcessing $job): void

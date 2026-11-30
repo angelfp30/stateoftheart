@@ -135,6 +135,8 @@ trait PreparesFileSearchDocuments
 
                     return true;
                 } catch (Throwable $exception) {
+                    GatewayDiagnostic::record($runId, $received === null ? 'advance_document' : 'resolve_document',
+                        $received === null ? 'gateway_or_dispatch' : 'resolution_or_persistence', $exception);
                     // Resolve an ambiguous local commit by rereading; never replay a POST.
                     $root = FileSearchOperation::query()->find($claim->intentId);
                     if ($root?->observations()->whereIn('state', ['confirmed', 'rejected', 'awaiting_remote'])->exists()
@@ -143,7 +145,8 @@ trait PreparesFileSearchDocuments
                     }
                     try {
                         $this->failDocumentWork($claim, $lease, $exception instanceof FileSearchException ? $exception : null, $received);
-                    } catch (Throwable) {
+                    } catch (Throwable $persistenceFailure) {
+                        GatewayDiagnostic::record($runId, 'fail_document_work', 'failure_persistence', $persistenceFailure);
                         // Durable barrier and occupied permit remain the no-resend protection.
                     }
 

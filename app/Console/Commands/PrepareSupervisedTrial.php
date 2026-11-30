@@ -9,6 +9,7 @@ use App\Models\RunStage;
 use App\Services\Analysis\AnalysisConfiguration;
 use App\Services\Analysis\ScientificProfile;
 use App\Services\FileSearch\OperationalPolicy;
+use App\Services\FileSearch\RunOneAdministrativeClosure;
 use App\Services\Operations\SupervisedTrialPacket as Packet;
 use DateTimeImmutable;
 use Illuminate\Console\Command;
@@ -56,7 +57,8 @@ final class PrepareSupervisedTrial extends Command
                 }
             }
             // A stale/uncertain earlier preparation must not be hidden by creating another run.
-            if (RunFileSearch::query()->where('cleanup_status', '!=', 'completed')->exists()
+            if (RunFileSearch::query()->where('cleanup_status', '!=', 'completed')->get()
+                ->contains(fn ($p) => ! app(RunOneAdministrativeClosure::class)->verified($p))
                 || RunStage::query()->where('state', 'uncertain')->exists()) {
                 throw new \RuntimeException('previous_trial_not_closed');
             }

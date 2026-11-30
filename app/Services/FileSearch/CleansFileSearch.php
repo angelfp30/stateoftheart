@@ -24,6 +24,9 @@ trait CleansFileSearch
         FileSearchSimulation::assertCleanupEnabled();
         $reference = RunFileSearch::query()->findOrFail($runId);
         Gate::forUser($user)->authorize('cleanup', $reference);
+        if ($reference->getAttribute('error_code') === RunOneAdministrativeClosure::CLOSED) {
+            throw new FileSearchCoordinationException('administrative_closure_not_trial_cleanup');
+        }
         FileSearchTrial::entry($runId, cleanup: true);
         if (app(FileSearchTrial::class)->signed() && $reference->cleanup_status === FileSearchCleanupStatus::NotRequested && $reference->getAttribute('ready_at') !== null) {
             // A crashed worker may have committed ready before writing A. Preserve it before D.
@@ -313,7 +316,8 @@ trait CleansFileSearch
             ->when($ownIntentId !== null, fn ($q) => $q->where('id', '!=', $ownIntentId))
             ->whereIn('kind', ['create_store', 'start_upload', 'finish_upload', 'delete_document', 'delete_store'])
             ->whereHas('observations', fn ($q) => $q->whereIn('state', ['dispatched', 'awaiting_remote', 'uncertain']))
-            ->whereDoesntHave('observations', fn ($q) => $q->whereIn('state', ['confirmed', 'rejected']))->exists()) {
+            ->whereDoesntHave('observations', fn ($q) => $q->whereIn('state', ['confirmed', 'rejected']))->get()
+            ->contains(fn ($root) => ! app(RunOneAdministrativeClosure::class)->verified($root->preparation))) {
             return false;
         }
         $pause = $control->getAttribute('pause_code');

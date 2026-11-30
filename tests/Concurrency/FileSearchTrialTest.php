@@ -11,6 +11,8 @@ use App\Models\RunFileSearch;
 use App\Services\FileSearch\FileSearchAdmission;
 use App\Services\FileSearch\FileSearchCoordinationException;
 use App\Services\FileSearch\FileSearchDocumentClock;
+use App\Services\FileSearch\FileSearchException;
+use App\Services\FileSearch\FileSearchFailure;
 use App\Services\FileSearch\FileSearchGateway;
 use App\Services\FileSearch\FileSearchProviderLock;
 use App\Services\FileSearch\FileSearchTrial;
@@ -28,6 +30,7 @@ use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\Support\AnalysisRunFixtures;
@@ -1222,3 +1225,40 @@ test('rounding beyond an identified upload window preserves evidence for review 
         ->and($document->fresh()->getAttribute('error_code'))->toBe('document_window_exhausted')
         ->and(app(FileSearchTrial::class)->inspect($preparation->run_id))->toBe('cleanup_only');
 });
+
+test('responseEnded diagnostics preserve primary transport failure and never expose journal exception text', function (bool $primaryFailure) {
+    $p = trialPreparation();
+    $clock = app(FileSearchDocumentClock::class);
+    $records = [];
+    Log::shouldReceive('warning')->andReturnUsing(function ($label, $record) use (&$records) {
+        $records[] = $record;
+    });
+    Http::fake(function () use ($primaryFailure) {
+        $broken = Mockery::mock(FileSearchDocumentClock::class);
+        $broken->shouldReceive('now')->andThrow(new RuntimeException('NEVER-LOG-THIS'));
+        app()->instance(FileSearchDocumentClock::class, $broken);
+        if ($primaryFailure) {
+            throw new FileSearchException(FileSearchFailure::ResponseLimit, true);
+        }
+
+        return Http::response(['name' => 'fileSearchStores/end-failure'], 200);
+    });
+    try {
+        app(FileSearchProviderLock::class)->exclusive($p->getAttribute('provider_project_key'), function ($lease) use ($p, $primaryFailure) {
+            $admission = app(FileSearchAdmission::class);
+            $claim = $admission->claim($p->run->project->user, $p->run_id, $lease);
+            $admission->recordDispatchBarrier($p->run->project->user, $claim, $lease, authorized: true, simulation: true);
+            try {
+                (new FileSearchGateway($p->run->configuration_snapshot['indexing_profile'], runId: $p->run_id))->createStore('soa-'.$p->correlation_key);
+                test()->fail('Expected failure');
+            } catch (FileSearchException $error) {
+                expect($error->failure)->toBe($primaryFailure ? FileSearchFailure::ResponseLimit : FileSearchFailure::Transport)
+                    ->and($error->httpStatus)->toBe($primaryFailure ? null : 200)->and($error->outcomeUncertain)->toBeTrue()->and($error->getPrevious())->toBeNull();
+            }
+        });
+    } finally {
+        app()->instance(FileSearchDocumentClock::class, $clock);
+    }
+    expect(array_column($records, 'category'))->toContain('response_ended')->and(json_encode($records))->not->toContain('NEVER-LOG-THIS');
+    Http::assertSentCount($primaryFailure ? 0 : 1);
+})->with([false, true]);

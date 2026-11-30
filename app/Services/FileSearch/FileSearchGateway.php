@@ -25,6 +25,8 @@ final class FileSearchGateway
 
     private readonly object $sessionIssuer;
 
+    private ?int $lastHttpStatus = null;
+
     /** @param array<string, mixed>|null $profile Frozen indexing_profile from a validated v2 run. */
     public function __construct(#[\SensitiveParameter] ?array $profile = null, private readonly ?int $runId = null)
     {
@@ -40,6 +42,7 @@ final class FileSearchGateway
 
     public function createStore(#[\SensitiveParameter] string $displayName): RemoteStore
     {
+        $this->lastHttpStatus = null;
         $this->displayName($displayName);
         $data = $this->json($this->send('POST', '/v1beta/fileSearchStores', data: [
             'displayName' => $displayName, 'embeddingModel' => $this->profile['embedding_model'],
@@ -50,6 +53,7 @@ final class FileSearchGateway
 
     public function getStore(#[\SensitiveParameter] string $store): RemoteStore
     {
+        $this->lastHttpStatus = null;
         $this->require(ResourceNames::store($store));
         $data = $this->json($this->send('GET', '/v1beta/'.$store));
         $result = $this->store($data);
@@ -61,11 +65,14 @@ final class FileSearchGateway
     /** @return RemotePage<RemoteStore> */
     public function listStores(int $pageSize = 20, #[\SensitiveParameter] ?string $pageToken = null): RemotePage
     {
+        $this->lastHttpStatus = null;
+
         return $this->page($this->json($this->send('GET', '/v1beta/fileSearchStores', data: $this->pagination($pageSize, $pageToken))), 'fileSearchStores', $pageSize, $pageToken, fn ($row) => $this->store($row));
     }
 
     public function getDocument(#[\SensitiveParameter] string $store, #[\SensitiveParameter] string $document): RemoteDocument
     {
+        $this->lastHttpStatus = null;
         $this->require(ResourceNames::document($document, $store));
         $result = $this->document($this->json($this->send('GET', '/v1beta/'.$document)), $store);
         $this->require($result->name === $document, FileSearchFailure::MalformedResponse);
@@ -76,6 +83,7 @@ final class FileSearchGateway
     /** @return RemotePage<RemoteDocument> */
     public function listDocuments(#[\SensitiveParameter] string $store, int $pageSize = 20, #[\SensitiveParameter] ?string $pageToken = null): RemotePage
     {
+        $this->lastHttpStatus = null;
         $this->require(ResourceNames::store($store));
 
         return $this->page($this->json($this->send('GET', '/v1beta/'.$store.'/documents', data: $this->pagination($pageSize, $pageToken))), 'documents', $pageSize, $pageToken, fn ($row) => $this->document($row, $store));
@@ -83,6 +91,7 @@ final class FileSearchGateway
 
     public function startUpload(#[\SensitiveParameter] string $store, int $bytes, #[\SensitiveParameter] string $displayName): UploadSession
     {
+        $this->lastHttpStatus = null;
         $this->require(ResourceNames::store($store));
         $this->size($bytes);
         $this->displayName($displayName);
@@ -102,6 +111,7 @@ final class FileSearchGateway
     /** @param resource $pdf Caller retains ownership; must be a verified local PDF at offset zero. */
     public function finishUpload(#[\SensitiveParameter] UploadSession $session, #[\SensitiveParameter] mixed $pdf): RemoteOperation
     {
+        $this->lastHttpStatus = null;
         $this->enabled();
         $this->size($session->bytes);
         $this->require(is_resource($pdf) && get_resource_type($pdf) === 'stream');
@@ -126,7 +136,10 @@ final class FileSearchGateway
                 'X-Goog-Upload-Command' => 'upload, finalize', 'X-Goog-Upload-Offset' => '0',
                 'Content-Length' => (string) $session->bytes,
             ], body: $body);
-            $this->require($response->header('X-Goog-Upload-Status') === 'final', FileSearchFailure::MalformedResponse, true);
+            if ($response->header('X-Goog-Upload-Status') !== 'final') {
+                GatewayDiagnostic::record($this->runId, 'finish_upload', 'upload_status', null, $response);
+                throw new FileSearchException(FileSearchFailure::MalformedResponse, true, $response->status());
+            }
 
             return $this->operation($this->json($response, true, operation: true), $session->store, uncertain: true);
         } finally {
@@ -136,6 +149,7 @@ final class FileSearchGateway
 
     public function getOperation(#[\SensitiveParameter] string $store, #[\SensitiveParameter] string $operation): RemoteOperation
     {
+        $this->lastHttpStatus = null;
         $this->require(ResourceNames::operation($operation, $store));
 
         return $this->operation($this->json($this->send('GET', '/v1beta/'.$operation), operation: true), $store, $operation);
@@ -143,12 +157,14 @@ final class FileSearchGateway
 
     public function deleteDocument(#[\SensitiveParameter] string $store, #[\SensitiveParameter] string $document): void
     {
+        $this->lastHttpStatus = null;
         $this->require(ResourceNames::document($document, $store));
         $this->emptyDelete($this->send('DELETE', '/v1beta/'.$document, data: ['force' => 'true']));
     }
 
     public function deleteStore(#[\SensitiveParameter] string $store): void
     {
+        $this->lastHttpStatus = null;
         $this->require(ResourceNames::store($store));
         $this->emptyDelete($this->send('DELETE', '/v1beta/'.$store, data: ['force' => 'false']));
     }
@@ -178,6 +194,7 @@ final class FileSearchGateway
      */
     private function send(string $method, #[\SensitiveParameter] string $path, #[\SensitiveParameter] array $data = [], array $headers = [], #[\SensitiveParameter] ?StreamInterface $body = null): Response
     {
+        $this->lastHttpStatus = null;
         $this->enabled();
         if (app()->environment('testing')) {
             $this->require(! Http::createPendingRequest()->isAllowedRequestUrl(self::HOST.$path), FileSearchFailure::Disabled);
@@ -187,12 +204,15 @@ final class FileSearchGateway
         }
         $mutating = $method !== 'GET';
         $limit = $this->profile['limits']['max_response_bytes'];
+        $runId = $this->runId;
         $policy = $this->runId === null ? null : RunFileSearch::query()->find($this->runId)?->execution_policy_snapshot;
         $trial = FileSearchTrial::requested() || FileSearchTrial::artifactExists()
             || ($policy !== null && OperationalPolicy::validate($policy) === FileSearchTrial::policy());
         if ($trial) {
             app(FileSearchTrial::class)->beforeTransport($this->runId, $method, $path, $this->profile, $data, $headers);
         }
+        $response = null;
+        $transportFailure = null;
         try {
             $request = Http::withHeaders(['x-goog-api-key' => app()->environment('testing') ? config('file_search.api_key') : app(SupervisedTrialRuntime::class)->apiKey(), 'Accept-Encoding' => 'identity', ...$headers])
                 ->acceptJson()->connectTimeout($this->profile['limits']['connect_timeout_seconds'])
@@ -203,9 +223,10 @@ final class FileSearchGateway
                     // Prevent Guzzle's internal failed-rewind replay as well as connection reuse.
                     '_curl_retries' => 2,
                     'curl' => [CURLOPT_FRESH_CONNECT => true, CURLOPT_FORBID_REUSE => true],
-                    'on_headers' => static function (ResponseInterface $response) use ($limit, $mutating): void {
+                    'on_headers' => static function (ResponseInterface $response) use ($limit, $mutating, $runId): void {
                         $length = $response->getHeaderLine('Content-Length');
                         if ($length !== '' && (! ctype_digit($length) || (float) $length > $limit)) {
+                            GatewayDiagnostic::record($runId, 'send', 'response_limit', status: $response->getStatusCode());
                             throw new FileSearchException(FileSearchFailure::ResponseLimit, $mutating);
                         }
                     },
@@ -218,20 +239,35 @@ final class FileSearchGateway
             $response = $body === null
                 ? $request->send($method, self::HOST.$path, [in_array($method, ['GET', 'DELETE'], true) ? 'query' : 'json' => $data])
                 : $request->withBody($body, 'application/pdf')->send($method, self::HOST.$path);
+            $this->lastHttpStatus = $response->status();
         } catch (Throwable $exception) {
+            $transportFailure = $exception;
+            GatewayDiagnostic::record($this->runId, 'send', 'transport', $exception);
             for ($cause = $exception; $cause !== null; $cause = $cause->getPrevious()) {
                 if ($cause instanceof FileSearchException) {
+                    GatewayDiagnostic::record($this->runId, 'send', $cause->failure->value, $cause);
                     throw new FileSearchException($cause->failure, $mutating);
                 }
             }
             throw new FileSearchException(FileSearchFailure::Transport, $mutating);
         } finally {
             if ($trial && $this->runId !== null) {
-                app(FileSearchTrial::class)->responseEnded($this->runId);
+                try {
+                    app(FileSearchTrial::class)->responseEnded($this->runId);
+                } catch (Throwable $exception) {
+                    GatewayDiagnostic::record($this->runId, 'send', 'response_ended', $exception, $response);
+                    if ($transportFailure === null) {
+                        throw new FileSearchException(FileSearchFailure::Transport, $mutating, $response?->status());
+                    }
+                    // A secondary journal failure must not replace the original transport failure.
+                }
             }
         }
         $this->require(strlen($response->body()) <= $limit, FileSearchFailure::ResponseLimit, $mutating);
-        $this->require(in_array(strtolower($response->header('Content-Encoding')), ['', 'identity'], true), FileSearchFailure::MalformedResponse, $mutating);
+        if (! in_array(strtolower($response->header('Content-Encoding')), ['', 'identity'], true)) {
+            GatewayDiagnostic::record($this->runId, 'send', 'response_encoding', null, $response);
+            throw new FileSearchException(FileSearchFailure::MalformedResponse, $mutating, $response->status());
+        }
         if (! $response->successful()) {
             $status = $response->status();
             $providerStatus = $response->json('error.status');
@@ -243,6 +279,7 @@ final class FileSearchGateway
             };
             $retry = $response->header('Retry-After');
             $retry = ctype_digit($retry) && (float) $retry <= 86400 ? (int) $retry : null;
+            GatewayDiagnostic::record($this->runId, 'send', 'http', null, $response);
             throw new FileSearchException($failure, $mutating && ($status >= 500 || $status === 408 || $status < 400), $status, $providerStatus, $retry);
         }
 
@@ -253,7 +290,8 @@ final class FileSearchGateway
     private function require(bool $valid, FileSearchFailure $failure = FileSearchFailure::Validation, bool $uncertain = false): void
     {
         if (! $valid) {
-            throw new FileSearchException($failure, $uncertain);
+            GatewayDiagnostic::record($this->runId, 'validation', $failure->value, status: $this->lastHttpStatus);
+            throw new FileSearchException($failure, $uncertain, $this->lastHttpStatus);
         }
     }
 
@@ -295,7 +333,10 @@ final class FileSearchGateway
     private function json(#[\SensitiveParameter] Response $response, bool $uncertain = false, bool $operation = false): stdClass
     {
         $data = json_decode($response->body(), false, 64);
-        $this->require($data instanceof stdClass && ($operation || ! property_exists($data, 'error')), FileSearchFailure::MalformedResponse, $uncertain);
+        if (! ($data instanceof stdClass) || (! $operation && property_exists($data, 'error'))) {
+            GatewayDiagnostic::record($this->runId, 'json', json_last_error() === JSON_ERROR_UTF8 ? 'json_encoding' : (json_last_error() === JSON_ERROR_NONE ? 'json_shape' : 'json_invalid'), null, $response);
+            throw new FileSearchException(FileSearchFailure::MalformedResponse, $uncertain, $response->status());
+        }
 
         return $data;
     }
@@ -319,6 +360,8 @@ final class FileSearchGateway
     private function operation(#[\SensitiveParameter] stdClass $data, string $store, ?string $expected = null, bool $uncertain = false): RemoteOperation
     {
         $done = property_exists($data, 'done') ? $data->done : false;
+        // Types only: never persist arbitrary response keys or values.
+        GatewayDiagnostic::record($this->runId, 'operation', ResourceNames::operation($data->name ?? null, $store) && ($expected === null || $expected === $data->name) ? 'operation_shape' : 'operation_name', status: $this->lastHttpStatus, shape: $data, store: $store);
         $this->require(ResourceNames::operation($data->name ?? null, $store) && ($expected === null || $expected === $data->name)
             && is_bool($done), FileSearchFailure::MalformedResponse, $uncertain);
         $error = property_exists($data, 'error');

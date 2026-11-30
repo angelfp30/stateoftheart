@@ -251,7 +251,14 @@ test('errors retain only safe classifications status and bounded retry guidance'
     expect($exception->httpStatus)->toBe($status)->and($exception->retryAfterSeconds)->toBe(30)
         ->and((string) $exception)->not->toContain('synthetic-gateway-secret', 'private response');
     Log::shouldNotHaveReceived('error');
-    Log::shouldNotHaveReceived('warning');
+    Log::shouldHaveReceived('warning')->once()->withArgs(function ($label, $data) use ($status) {
+        expect($label)->toBe('file_search_gateway_diagnostic')
+            ->and(array_keys($data))->toBe(['run', 'stage', 'category', 'http_status', 'upload_status', 'content_encoding'])
+            ->and($data['stage'])->toBe('send')->and($data['category'])->toBe('http')->and($data['http_status'])->toBe($status)
+            ->and(json_encode($data))->not->toContain('synthetic-gateway-secret', 'private response');
+
+        return true;
+    });
     Http::assertSentCount(1);
 })->with([
     [401, 'UNAUTHENTICATED', FileSearchFailure::Authentication, false],

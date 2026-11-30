@@ -21,7 +21,7 @@ use Throwable;
 /** Native daemon for one signed permission, inside an explicitly enabled protected CLI scope. */
 class WorkFileSearchTrial extends Command
 {
-    protected $signature = 'file-search:trial-work {--operator=} {--action=work} {--resume} {--allow-document-chunks} {--confirm-run=}';
+    protected $signature = 'file-search:trial-work {--operator=} {--action=work} {--resume} {--allow-document-chunks} {--confirm-run=} {--one-job : Stop the document daemon after one job; not a success assertion}';
 
     protected $description = 'Run the native Laravel daemon for one independently approved trial (closed by default)';
 
@@ -38,6 +38,9 @@ class WorkFileSearchTrial extends Command
 
     private function runAuthorized(FileSearchTrialWorker $scope): int
     {
+        if ($this->option('one-job') && $this->option('action') !== 'work') {
+            return self::INVALID;
+        }
         $authorization = FileSearchTrialAuthorization::loadReal();
 
         return $scope->within($authorization, (string) $this->option('operator'), function () use ($scope): int {
@@ -113,7 +116,7 @@ class WorkFileSearchTrial extends Command
             }
             FileSearchTrial::entry($run);
 
-            return $this->call('queue:work', $scope->daemonArguments($run));
+            return $this->call('queue:work', $scope->daemonArguments($run, oneJob: (bool) $this->option('one-job')));
         });
     }
 }
