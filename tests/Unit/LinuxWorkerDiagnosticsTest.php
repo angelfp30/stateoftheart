@@ -169,3 +169,37 @@ test('postboot fixture rejection survives an early observer failure with its spe
         }
     }
 });
+
+test('terminal duplicate rejection is retained regardless of observer polling order', function (bool $backlog) {
+    $marker = tempnam(sys_get_temp_dir(), 'sota-duplicate-events-');
+    $job = ['event' => 'job_exception', 'monotonic' => 448.155921629,
+        'exception' => ['class' => FileSearchCoordinationException::class, 'message' => 'store_preparation_blocked']];
+    $terminal = ['event' => 'fixture_error', 'monotonic' => 448.161314064, 'type' => 'worker_boundary_protocol'];
+    try {
+        file_put_contents($marker, json_encode($job)."\n");
+        $observer = (new ReflectionClass(LinuxFileSearchProcess::class))->newInstanceWithoutConstructor();
+        (new ReflectionProperty($observer, 'marker'))->setValue($observer, $marker);
+        $observer->evidencePath = $marker.'.evidence';
+        if ($backlog) {
+            file_put_contents($marker, json_encode($terminal)."\n", FILE_APPEND);
+            expect(fn () => $observer->awaitEvent('job_exception'))
+                ->toThrow(RuntimeException::class, 'Terminal fixture error awaiting job_exception');
+        } else {
+            expect($observer->awaitEvent('job_exception'))->toBe($job);
+            file_put_contents($marker, json_encode($terminal)."\n", FILE_APPEND);
+        }
+        expect($observer->awaitEvent('fixture_error'))->toBe($terminal)
+            ->and($observer->event('job_exception'))->toBe($job);
+        expect($observer->preserveDiagnostics())->toBeTrue();
+        $lines = file($marker.'.evidence', FILE_IGNORE_NEW_LINES);
+        $evidence = json_decode($lines[array_key_last($lines)], true);
+        expect($evidence['events'])->toBe(['job_exception', 'fixture_error'])
+            ->and($evidence['exceptions'])->toBe([$job])
+            ->and($evidence['fixture_failures'])->toBe([$terminal]);
+    } finally {
+        unlink($marker);
+        if (is_file($marker.'.evidence')) {
+            unlink($marker.'.evidence');
+        }
+    }
+})->with([false, true]);

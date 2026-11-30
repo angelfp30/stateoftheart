@@ -171,12 +171,30 @@ test('reservation lease and retry margins remain effective with SQL latency earl
         $lease = $before->getAttribute('lease_expires_at');
         $busy = $before->providerControl->getAttribute('busy_since');
         $queue = 'file-search-trial-'.$p->run_id;
+        $occupiedJournal = file_get_contents($prefix.'.jsonl');
         app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($p, $queue) {
             app('queue')->connection('file_search_trial')->push(new AdvanceFileSearchPreparation($p->run_id), '', $queue);
         });
         $duplicate = new Observer($descriptor, 'normal', $prefix.'.duplicate-events');
-        $duplicate->awaitEvent('job_exception');
+        // A failed job emits no JobProcessed: the production boundary must reject
+        // the daemon's next pop instead of renewing an executing deadline.
+        // Observe the terminal rejection explicitly, never race it with cleanup.
+        $terminal = $duplicate->awaitEvent('fixture_error');
+        $rejected = $duplicate->event('job_exception');
+        expect($terminal['type'])->toBe('worker_boundary_protocol')
+            ->and($terminal['exception']['class'])->toBe(RuntimeException::class)
+            ->and($terminal['exception']['file'])->toBe('app/Services/Operations/WorkerDeadline.php')
+            ->and($rejected['exception']['class'])->toBe(FileSearchCoordinationException::class)
+            ->and($rejected['exception']['message'])->toBe('store_preparation_blocked')
+            ->and($rejected['monotonic'])->toBeLessThan($terminal['monotonic'])
+            ->and($rejected['job_id'])->not->toBe($started['job_id']);
+        expect(Observer::waitUntil(fn () => ! $duplicate->process->isRunning()
+            && ! $duplicate->rootRunning() && $duplicate->liveMembers() === [], 10))->toBeTrue();
+        expect($duplicate->process->getExitCode())->toBe(1);
+        linuxBackendGone($duplicate->event('boot')['backend_pid']);
         expect($duplicate->event('http'))->toBeNull()
+            ->and($duplicate->event('processed'))->toBeNull()
+            ->and(file_get_contents($prefix.'.jsonl'))->toBe($occupiedJournal)
             ->and($p->fresh()->getAttribute('lease_token'))->toBe($before->getAttribute('lease_token'))
             ->and($p->operations()->where('state', 'dispatched')->count())->toBe(1)
             ->and(fn () => app(FileSearchProviderLock::class)->acquire('projects/123456789012'))

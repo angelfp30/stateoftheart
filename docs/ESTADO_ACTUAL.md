@@ -12,9 +12,10 @@ Actualizado: 30 de noviembre de 2026.
   Expertos reciben exportaciones; sin cuentas nuevas ni acceso web de expertos.
 - Misma instalacion AWS: BD, APP_KEY, storage, FPM, HTTPS, autenticacion y releases.
   Sin segunda instalacion. Procesamiento exclusivo del responsable por CLI.
-- Main publicado 26aceb5324881e3003e48bc833fb2c5a6a8f38ce; ambos CI aprobados
-  segun responsable. Arquitectura aprobada; staging/commit local de cierre
-  autorizados en main tras revision puntual. Sin push ni habilitacion real.
+- Main publicado7e3bc155ca78824fb7dd0ef7b91e9859197f1b09. Linux full:58
+  aprobadas/1 fallida/1913 aserciones,1654.08s; caso reserva/lease/duplicado.
+  CI de26aceb5 aprobado. Correccion ACL+prueba Linux LOCAL para revision,
+  SIN staging/commit/push ni habilitacion real.
 - Los 25 corpus siguen planificados; completarlos antes de entrega no es requisito.
   No ampliacion de capacidad126/15000 ni envolventeR0+3150.
 
@@ -48,8 +49,16 @@ Actualizado: 30 de noviembre de 2026.
   identidad worker/runtime, releases/SHA y shared/storage exactos, configuracion
   protegida y permiso firmado. Configuracion ausente/invalida falla cerrada.
 - API key fuente root:root0600, ilegible por worker/FPM; LoadCredential entrega
-  copia readonly por unidad. Runtime comprueba metadata de fuente/copia/cgroup;
-  contenido solo despues de permiso valido. No clave en .env/config/cache/FPM.
+  copia readonly por unidad. EC2 reporta copia0440root:root, directorio0550,
+  UID999/GID988 y acceso correcto worker; fallo de mascara0077 en7e3bc155.
+- Correccion ACL: exigir root:root, ACL exacta UID efectivo+root, group/other---
+  en archivo/directorio, mediante getfacl acotado. No aceptar0440 general ni
+  fallback propietario-worker sin prueba de montaje readonly. Sin chmod/chown.
+  Bloque38.2: ACL exactas/aislamiento FPM aprobados, tmpfs readonly seguro,
+  UID999/988, rechazo escritura y accesoUID33/grupos33,988; unidad detenida.
+  Falta solo ejecutar el validador PHP definitivo en la sonda ficticia.
+- Firma, operador, fuente0600, cgroup/ruta/unidad y no symlinks conservados.
+  Contenido solo despues de permiso valido. No clave en .env/config/cache/FPM.
 - gemini.allow_real global y rutas web cerrados; boot descarta flags/claves de
   caches antiguas. Opt-in CLI se revierte al salir; firma live exige pin aprobado.
 - Presupuestos86/19/40, capacidad126/15000, perfil,375000bytes y64MiB intactos.
@@ -72,11 +81,20 @@ Actualizado: 30 de noviembre de 2026.
 - FileSearchGateway93/509 y ScientificInterface focal3/43 aprobados.
 - Revision puntual:11 casos cerrados/55 aserciones y3 casos/96 aserciones de
   packet/observe cerrado, revocacion vencida sin key y descargas web finales.
-- PHPStan completo nivel7: cero errores; Pint --dirty --test aprobado. Formato
-  Markdown/JSON, enlaces locales, sintaxis bash (sin ejecutar) y diff aprobados.
+- CI Linux reserva: job_exception esperado y luego pop sin JobProcessed deja
+  executing; guard rechaza antes de notify. Test antiguo corria contra ese cierre.
+  Se exige error EXACTO y salida natural del duplicado, sin tocar protocolo ni
+  prioridad del observador. Lease105/retry120 y todos los checks se conservan.
+  Identico mecanismo en26aceb5; no regresion causal de habilitacion acreditada.
+- Correccion ACL:54 casos/108 aserciones sinteticas y3/26 de cierre/firma/cache
+  aprobados y reutilizados. Nuevas regresiones aprobadas: observacion2/15,
+  lock1/12 y protocolo3/17; reserva nativa corregida pendiente de CI final.
+- PHPStan nivel7 especifico del runtime corregido: cero errores; Pint aprobado.
+  Formato Markdown, enlaces locales, sintaxis bash (sin ejecutar) y diff aprobados.
   No suite31minLinux repetida manualmente.
 - Pruebas ficticias en Windows/stateoftheart_testing/HTTPfake. No acreditan
-  nueva entrega nativa de credenciales, FPM final ni proveedor real.
+  nuevo validador PHP nativo de credenciales, reserva corregida ni FPM final.
+  Aislamiento nativo de credenciales38.2 SI acreditado por responsable.
 
 ## Pendientes indispensables
 
@@ -87,13 +105,15 @@ Actualizado: 30 de noviembre de 2026.
   Actualizar backup antes: hubo proyecto Preflight FPM/PDF tras copia externa.
 - Nueva prueba FPM de release final y lectura/hash de PDF nuevo como worker;
   registrar SHA solo despues. No chmod masivo de historicos ni nueva APP_KEY.
-- Comprobacion nativa LoadCredential con clave FICTICIA, copia readonly para
-  worker e inaccesible a FPM y fuente root0600. Fixture privilegiada no anadida
-  por rechazo de revision automatica; pendiente autorizacion operativa separada.
+- Ejecutar SOLO verificador PHP definitivo en sonda ficticia: ACL/nativo y
+  aislamiento FPM38.2 ya aprobados. No repetir contencion90/150 por este fix.
 - Conservar autoridad publica pinneada ya instalada; preparar JSON/plan y
   drop-ins de credencial/diario, unidades inactivas y enabled=false.
-- Confirmar proyecto/cuotas/coste, siete PDF/bytes y capacidad efectiva; primer
-  paquete/firma individual e instalacion append-only. Ningun permiso emitido.
+- Proyecto projects/391514188143, free sin billing; modelo vigente15RPM,
+  250000TPM,500RPD confirmados por responsable. API key aun NO instalada;
+  inventario File Search pendiente. Sin hardcode de proyecto/politica.
+- Cotejar siete PDF/bytes/hashes y capacidad efectiva; politica, primer paquete/
+  firma individual e instalacion append-only pendientes. Ningun permiso emitido.
 - Autorizacion de trafico aparte; solo entonces opt-in y secuencia supervisada
   prepare/documental/corteA/ciencia/productos/exportacion/cleanup/corteB/custodia.
   Exit0 no prueba exito. Incertidumbre detiene avance; muerte local no acredita

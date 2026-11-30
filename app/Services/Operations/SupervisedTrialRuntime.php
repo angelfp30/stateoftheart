@@ -6,6 +6,7 @@ use App\Services\FileSearch\FileSearchCoordinationException;
 use App\Services\FileSearch\FileSearchTrial;
 use App\Services\FileSearch\OperationalPolicy;
 use Closure;
+use Symfony\Component\Process\Process;
 use Throwable;
 
 /** Per-command opt-in. Nothing is loaded by config files, FPM or config:cache. */
@@ -170,10 +171,68 @@ final class SupervisedTrialRuntime
         $path = $directory.'/gemini-api-key';
         clearstatcache(true, $path);
         if (! is_file($path) || is_link($path) || realpath($path) !== $path || ! is_readable($path) || is_writable($path)
-            || (fileperms($path) & 0077) !== 0 || filesize($path) < 8 || filesize($path) > 258) {
+            || filesize($path) < 8 || filesize($path) > 258) {
             throw new FileSearchCoordinationException('trial_credentials_unavailable');
         }
 
+        // systemd 255 grants a named UID ACL: 0440/0550 mask bits are not group access.
+        $this->credentialAcl($directory, directory: true);
+        $this->credentialAcl($path, directory: false);
+
         return $path;
+    }
+
+    private function credentialAcl(string $path, bool $directory): void
+    {
+        try {
+            clearstatcache(true, $path);
+            $stat = lstat($path);
+            if ($stat === false || is_link($path) || realpath($path) !== $path
+                || ! is_readable($path) || is_writable($path)) {
+                throw new FileSearchCoordinationException('trial_credentials_acl');
+            }
+            // Metadata only, no shell or credential contents. A missing tool/query fails closed.
+            $acl = new Process(['/usr/bin/getfacl', '--numeric', '--omit-header', '--absolute-names', '--no-effective', '--', $path],
+                env: ['LC_ALL' => 'C']);
+            $acl->setTimeout(1)->mustRun();
+            if ($acl->getErrorOutput() !== '') {
+                throw new FileSearchCoordinationException('trial_credentials_acl');
+            }
+            self::assertCredentialAcl($stat, $acl->getOutput(), posix_geteuid(), $directory);
+        } catch (Throwable) {
+            throw new FileSearchCoordinationException('trial_credentials_acl');
+        }
+    }
+
+    /** Pure check of getfacl -c -n -E output and lstat metadata; never reads a key.
+     * Only the native root-owned ACL layout is supported, not the ownership fallback.
+     *
+     * @param  array{uid:int,gid:int,mode:int}  $stat
+     */
+    public static function assertCredentialAcl(array $stat, string $acl, int $workerUid, bool $directory = false): void
+    {
+        if ($workerUid <= 0 || $stat['uid'] !== 0 || $stat['gid'] !== 0
+            || $stat['mode'] !== ($directory ? 0040550 : 0100440) || strlen($acl) > 4096) {
+            throw new FileSearchCoordinationException('trial_credentials_acl');
+        }
+        $entries = [];
+        foreach (explode("\n", trim($acl, "\n")) as $line) {
+            if (preg_match('/\A(user|group|mask|other):([0-9]*):([r-][w-][x-])\z/', $line, $match) !== 1) {
+                throw new FileSearchCoordinationException('trial_credentials_acl');
+            }
+            $key = $match[1].':'.$match[2];
+            if (array_key_exists($key, $entries)) {
+                throw new FileSearchCoordinationException('trial_credentials_acl');
+            }
+            $entries[$key] = $match[3];
+        }
+        $read = $directory ? 'r-x' : 'r--';
+        $expected = ['user:' => $read, 'user:'.$workerUid => $read,
+            'group:' => '---', 'mask:' => $read, 'other:' => '---'];
+        ksort($entries);
+        ksort($expected);
+        if ($entries !== $expected) {
+            throw new FileSearchCoordinationException('trial_credentials_acl');
+        }
     }
 }

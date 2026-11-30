@@ -1,8 +1,8 @@
 # Habilitacion final del ensayo supervisado
 
 Incremento local del 30/11/2026 sobre main 26aceb5324881e3003e48bc833fb2c5a6a8f38ce.
-Arquitectura aprobada; revision puntual de cierre autorizada con commit local.
-No autoriza trafico, permisos reales ni operaciones AWS.
+Arquitectura aprobada y publicada como7e3bc155. Delta ACL/reserva local para
+revision conjunta, SIN staging/commit/push. No autoriza trafico, permisos ni AWS.
 Reutiliza la misma BD, APP_KEY, storage, plataforma y dos workers existentes.
 
 ## Evidencia y significado de las barreras
@@ -79,8 +79,10 @@ lectura directa al worker ni al grupo runtime: FPM pertenece a ese grupo.
 entrega una copia de solo lectura por unidad a su usuario y root. Es nativo,
 sin servicio nuevo ni dependencia. El runtime exige CREDENTIALS_DIRECTORY exacto
 /run/credentials/UNIDAD y cgroup v2 correspondiente a document@RUN, science@RUN
-o stateoftheart-trial-24HEX.service; archivo sin permisos para grupo/otros,
-legible y no escribible. No acepta una ruta elegida desde .env o argumentos.
+o stateoftheart-trial-24HEX.service; archivo legible y no escribible con
+propietario root y ACL exclusiva para el UID del worker (detalle de correccion
+255 mas abajo). Los bits de grupo representan la mascara ACL, no un permiso
+para el grupo propietario. No acepta una ruta elegida desde .env o argumentos.
 Solo las acciones con transporte exigen la key al inicio. Las acciones locales
 no requieren fuente/copia de credencial; todo gateway la sigue exigiendo antes
 de HTTP. Solo lee el contenido DESPUES de validar el permiso firmado y operador; nunca
@@ -144,13 +146,127 @@ reales antiguas de .env/FPM con administracion autorizada; borrar/reconstruir
 caches antiguas que alguna vez contuvieran claves y reiniciar FPM. No mostrar
 su contenido. La API key no habilita gemini.allow_real global ni rutas web.
 
-Antes del primer permiso falta acreditar con clave FICTICIA: LoadCredential
+Antes del primer permiso se exige acreditacion con clave FICTICIA: LoadCredential
 legible bajo worker pero no escribible, inaccesible desde FPM real (UID33),
-y fuente root0600 inaccesible a ambos. No probar imprimiendo la clave ni con la
-credencial real. Esta comprobacion nueva no se ejecuto en Windows ni EC2 aqui.
+y fuente root0600 inaccesible a ambos. El responsable la acredita en38.2 mas
+abajo; falta comprobar el validador PHP definitivo. No imprimir la clave ni usar
+la credencial real. Codex no ejecuto esa comprobacion en Windows ni EC2.
 La revision automatica rechazo incorporar una fixture privilegiada que creaba
 recursos root/unidades: no se modifico WorkerInitializationTest. Requiere
 procedimiento/autorizacion operativa separados; no repetir contencion90/150.
+
+## Correccion puntual de ACL nativa de systemd 255
+
+Base publicada7e3bc155ca78824fb7dd0ef7b91e9859197f1b09. Su CI Linux full
+comunica58 aprobadas y1 fallo de reserva (detalle mas abajo). Ese SHA conserva
+(fileperms($path) & 0077) !== 0.
+El preflight EC2 Ubuntu24.04/systemd255 acredita UID999/GID988, directorio exacto
+de la unidad, fuente root:root0600 inaccesible al worker/www-data y copia regular,
+no symlink, legible/no escribible. Copia stat0440/0/0 y directorio root:root0550.
+El rechazo observado es esa mascara0077, no una llamada remota ni fallo de firma.
+Actualizacion bloque38.2 acreditada por el responsable: unidad
+stateoftheart-trial-3683b2108b424f308edd79ec.service, InvocationID
+af0c0238d2c24a00ac2dc55755ef23ce; ambas ACL coinciden EXACTAMENTE con la tabla
+siguiente. Montaje tmpfs ro,nosuid,nodev,noexec,relatime,nosymfollow. Worker999/988:
+lectura/integridad aprobadas, escritura rechazada. www-data33/33/grupos33,988:
+acceso rechazado tanto dentro del montaje worker como desde FPM. Fuente0600
+inaccesible a ambos; acl/getfacl instalado. Unidad ya detenida. Esto acredita
+el aislamiento NATIVO; falta ejecutar el validador PHP definitivo de este delta.
+No confundir esos dos niveles de evidencia ni deducir aislamiento solo de0440.
+
+El [codigo oficial v255, write_credential](https://github.com/systemd/systemd/blob/v255/src/core/exec-credential.c#L150)
+fija0400 y agrega ACL_READ para el UID del servicio. El mismo archivo concede
+READ/EXECUTE en el directorio; [acl-util](https://github.com/systemd/systemd/blob/v255/src/shared/acl-util.c#L417)
+calcula la mascara. Por eso0440/0550 son compatibles con group::--- y acceso
+nominal exclusivo. Aceptar simplemente cualquier0440 permitiria otras ACL.
+
+El runtime valida AMBOS objetos con lstat y /usr/bin/getfacl (paquete acl de
+Ubuntu, disponibilidad confirmada en EC2 por el responsable).
+Symfony Process existente, argumentos estructurados sin shell, LC_ALL=C,
+--numeric --omit-header --absolute-names --no-effective; plazo maximo1s por
+consulta. No se modifica ningun deadline/lease/watchdog ni se lee la clave al
+consultar ACL. Herramienta ausente, error, timeout, stderr u output invalido
+bloquean con trial_credentials_acl, sin fallback permisivo ni salida de secretos.
+Ruta de ejecutable absoluta, separador -- y UID numerico evitan shell, opciones
+inyectadas o resolucion de nombres. Se ejecuta SIN sudo bajo la misma identidad,
+capacidades y namespace del worker; el noexec del montaje de credenciales no
+afecta /usr/bin/getfacl. Solo consulta metadata. No requiere escritura ni nueva
+capacidad; salida mayor4096 bytes, entradas ambiguas o errores se rechazan.
+
+Solo se admite el layout nativo root:root, tipo regular/directorio sin bits
+especiales, archivo0440 y directorio0550, con EXACTAMENTE estas ACL (UID es el
+efectivo obtenido por posix_geteuid, no una constante999):
+
+| Entrada   | Archivo | Directorio |
+| --------- | ------- | ---------- |
+| user::    | r--     | r-x        |
+| user:UID: | r--     | r-x        |
+| group::   | ---     | ---        |
+| mask::    | r--     | r-x        |
+| other::   | ---     | ---        |
+
+No otras entradas, grupos nombrados, UID33, ACL default, duplicados ni permisos
+adicionales, incluso enmascarados. group::--- excluye a TODOS los grupos,
+incluido runtime compartido; other::--- y ausencia de otras entradas excluyen
+FPM/otros UID sin privilegios. Root sigue siendo autoridad administrativa.
+Se conservan lectura efectiva/no escritura, fuente root0600 ilegible, identidad,
+ruta/cgroup/unidad y ausencia de symlinks; firma/operador se verifican antes de
+credentialPath y antes del contenido. No chmod/chown de objetos de systemd.
+
+Fallback evaluado: systemd puede transferir propiedad al UID/GID del servicio
+cuando no soporta ACL, SOLO si puede remontar readonly. is_writable=false por
+0400 no acredita imposibilidad de chmod por el propietario. Ese caso no se
+habilita: requiere probar montaje readonly y aislamiento propios y NO es el
+caso observado en EC2. Ausencia de ACL, propietario worker o metadata distinta
+se rechazan; no introducir un soporte general para otros filesystems.
+
+Regresion local:54 casos/108 aserciones de layout nativo (UID999 y1002,
+archivo/directorio), reproduccion del rechazo0077 y ACL inseguras/ausentes,
+mas tres casos de cierre/autorizacion/cache (3/26), todos aprobados. PHPStan
+nivel7 especifico del runtime: cero errores. Son pruebas
+de metadata/ACL sinteticas en Windows, NO nueva conformidad nativa.
+
+Cotejo PHP Ubuntu pendiente, SOLO con sonda sintetica autorizada, credencial
+FICTICIA y codigo corregido protegido: getfacl numerico con las mismas opciones
+en archivo/directorio y assertCredentialAcl; comparar toda la tabla, no solo
+stat. Reutilizar aislamiento FPM aprobado38.2 salvo cambio causal. No usar sudo
+desde el worker ni imprimir contenido de la credencial. Ese aislamiento ya aprobo en38.2; repetir SOLO el validador PHP definitivo,
+no la contencion90/150 ni toda la suite Linux manualmente por este fix.
+
+Para comprobar el MISMO verificador de ACL, incorporar este fragmento de SOLO
+LECTURA a la sonda sintetica ya autorizada, dentro de su unidad bajo el worker.
+argv[1] es la candidata releases/SHA_CORREGIDO; no iniciar trial-work, kernel,
+.env, BD ni HTTP. No ejecutarlo aqui ni usar credencial real:
+
+```php
+require $argv[1].'/vendor/autoload.php';
+try {
+    $directory = getenv('CREDENTIALS_DIRECTORY');
+    if (! is_string($directory) || $directory === '' || posix_geteuid() === 0) {
+        throw new RuntimeException('synthetic_unit_required');
+    }
+    foreach ([$directory => true, $directory.'/gemini-api-key' => false] as $path => $isDirectory) {
+        $query = new Symfony\Component\Process\Process([
+            '/usr/bin/getfacl', '--numeric', '--omit-header', '--absolute-names', '--no-effective', '--', $path,
+        ], env: ['LC_ALL' => 'C']);
+        $query->setTimeout(1)->mustRun();
+        if ($query->getErrorOutput() !== '') {
+            throw new RuntimeException('acl_query_failed');
+        }
+        App\Services\Operations\SupervisedTrialRuntime::assertCredentialAcl(
+            lstat($path), $query->getOutput(), posix_geteuid(), $isDirectory,
+        );
+    }
+    echo "native_credential_acl_ok\n";
+} catch (Throwable) {
+    fwrite(STDERR, "native_credential_acl_blocked\n");
+    exit(1);
+}
+```
+
+Este fragmento solo valida metadata/ACL, no sustituye la identidad/cgroup,
+acceso efectivo, fuente protegida ni el aislamiento FPM del preflight completo.
+No cambiar unidades, permisos ni archivos nativos para que apruebe.
 
 ## Un solo despliegue activo, cerrado
 
@@ -382,7 +498,9 @@ max_input_bytes=30065728 EXCLUSIVAMENTE en plan y JSON protegidos del ensayo,
 condicionada a cotejar bytes y SHA256 de los siete documentos admitidos en AWS.
 No se incorpora ese valor al codigo ni a los ejemplos genericos. No margen
 preventivo ni limite sintetico1MiB. Se mantienen86/19/40 y126/15000.
-Proyecto proveedor/cuotas/coste siguen pendientes; estos tamanos no los aprueban.
+Proyecto y cuotas ya informados por el responsable (actualizacion mas abajo);
+inventario, decision de coste y autorizacion individual siguen pendientes. Los
+tamanos no aprueban esos requisitos.
 
 El responsable confirma bloques35/37 aprobados, plantillas originales inactivas
 y autoridad publica REAL ya instalada/verificada en ROOT/authority.pub con el
@@ -392,6 +510,105 @@ primera instalacion de authority.pub; el bundle/diario individual sigue pendient
 Backup externo aprobado; despues se crearon proyecto sintetico Preflight FPM y
 su PDF: ACTUALIZAR respaldo cifrado/verificacion/copia externa antes de las cinco
 migraciones. No presumir que el respaldo previo contiene ese estado posterior.
+
+## CI Linux7e3bc155: reserva, lease y duplicado temprano
+
+Resultado comunicado: full1 fallida/58 aprobadas/1913 aserciones,1654.08s.
+Aprobaron las cuatro contenciones documentales90s, ScientificDaemonTest,
+WorkerBoundaryTest, WorkerDiagnosticTest y WorkerInitializationTest. La unica
+fallida es reservation lease and retry margins remain effective with SQL latency
+early duplicates and abrupt death. Las aserciones posteriores al await fallido
+(lease105/redelivery120/recuperacion) NO quedan acreditadas sobre7e3bc155.
+SHA confirmado por responsable; no se dispone de run/intento/artefactos nuevos
+para cotejo independiente del checkout. La secuencia proporcionada y el codigo
+son suficientes para esta correccion; no se han consultado Actions privados.
+
+Contrato de la prueba: primer daemon hace SQL real pg_sleep(2), reserva el job,
+obtiene lock fisico/lease105 y se pausa con creacion dispatched en HTTPfake.
+El observador publica un duplicado temprano. Este debe fallar SIN HTTP ni
+cambiar lease/operacion/diario del propietario; despues se comprueban muerte
+abrupta intencional del primero, espera REAL105, needs_review/uncertain sin
+reenvio y redelivery120/attempts2. No es una prueba de servicio continuo despues
+de excepciones, ni un timeout del duplicado.
+
+Causa: el duplicado registra processing447-448s, job_exception/store_preparation_blocked
+448.155921629 y fixture_error/worker_boundary_protocol448.161314064. El error
+funcional es el rechazo esperado de creacion mientras otro proceso conserva
+el lock proveedor. FileSearchStoreCreation encapsula errores anteriores a HTTP;
+no preserva la clase interna del rechazo, por lo que no se inventa una excepcion
+original recuperada. Una regresion local adicional valida prerequisites correctos,
+provider_busy y ese wrapper, con claim dispatched, lease y diario intactos.
+
+Laravel del lockfile emite JobExceptionOccurred ante ese fallo, NO JobProcessed,
+y continua el daemon hacia otro pop. WorkerDeadline sigue executing para ese job;
+SystemdWorkerBoundary::popping exige idle y llama al protocolo ANTES de notify.
+Por ello el nuevo pop falla, no reserva otro job ni renueva watchdog. La fixture
+exterior informa el error y termina exit1. Es un cierre productivo fail-closed,
+no un motivo para marcar artificialmente finished ni permitir otra reserva.
+
+El observador muestrea cada10ms. Ambos registros estan separados5.392435ms:
+si ve job_exception primero, la prueba antigua podia avanzar y matar el duplicado;
+si ve ambos en una lectura, awaitEvent prioriza correctamente fixture_error y
+falla. El resultado depende de esa ventana; la causa es una expectativa incompleta
+de la prueba, no se etiqueta simplemente como flakiness. El pase anterior de
+26aceb5 no prueba que no hubiese ocurrido el segundo evento tras el primer await.
+
+Comparacion git26aceb5..7e3bc155: WorkerDeadline, SystemdWorkerBoundary,
+LinuxFileSearchProcess, worker fixture y cuerpo de la prueba de margenes identicos.
+En FileSearchDaemonTest solo cambio una expectativa de aprobacion Linux en el
+otro caso de90s. El worker operativo usa .env.testing y autoridad ficticia,
+queue:work directamente, no WorkFileSearchTrial/SupervisedTrialRuntime real;
+el gateway testing conserva su clave ficticia configurada. No hay cambio causal
+de la habilitacion en esa secuencia ni del lector ACL que aun no se publico.
+
+Correccion SOLO de prueba: esperar fixture_error y exigir tipo EXACTO
+worker_boundary_protocol, RuntimeException en WorkerDeadline, mas la excepcion
+previa FileSearchCoordinationException/store_preparation_blocked y su orden/ID
+distinto. Acreditar salida natural1, MainPID raiz/grupo sin supervivientes y backend
+PG ausente ANTES de cleanup del duplicado; conservar lease, unica operacion,
+diario y ausencia de HTTP/processed. Cualquier otro fixture_error sigue fallando.
+Se conservan TODOS los checks105/120 y plazos existentes, sin cambiar prioridades
+del observador, --max-jobs, fixtures de worker ni codigo productivo del protocolo.
+Se revisaron los otros await job_exception: diagnostic usa max-jobs1; ciencia
+usa tambien max-jobs1. No se les aplica esta correccion por analogia superficial.
+SOTA_EVIDENCE_PERSIST_FAILED de worker-diagnostics es independiente (prueba
+negativa aprobada de diagnostico), no la causa del fallo de reserva.
+
+Windows: dos ordenes deterministas de backlog/observacion conservan ambos eventos
+sin ocultar terminales:2 pruebas/15 aserciones. Regresion de lock proveedor con
+PostgreSQL testing y HTTP cerrado:1/12. Pruebas puras WorkerDeadline existentes
+pertinentes al protocolo:3/17. Todas aprobadas; no acreditan nueva terminacion
+nativa. Las54/108 ACL y3/26 cierre/cache previas se reutilizan sin repetirlas.
+PHPStan del runtime:0 errores; Pint y formato/documentacion/diff comprobados.
+
+Comando exacto focalizado SOLO en runner Ubuntu desechable YA preparado con
+systemd/identidades/PG testing del workflow, nunca en BD de aplicacion EC2:
+
+```bash
+APP_ENV=testing DB_DATABASE=stateoftheart_testing php vendor/bin/pest tests/OperationalLinux/FileSearchDaemonTest.php --filter='reservation lease and retry margins remain effective with SQL latency early duplicates and abrupt death' --fail-on-empty-test-suite --fail-on-skipped --fail-on-incomplete --log-junit=storage/framework/testing/linux-operational/junit-reservation.xml
+```
+
+No hay un scope existente menor que full que incluya ese caso: blocked filtra
+solo los tres bloqueos historicos; boundary/scientific/diagnostic no lo incluyen.
+workflow_dispatch NO expone filtro arbitrario. Sin cambiar workflows, la via
+minima es el siguiente push autorizado con CI funcional y full AUTOMATICOS,
+sin otra ejecucion full manual redundante. El comando anterior sirve si el
+responsable dispone de aquel runner preparado; no es un dispatch nuevo disponible.
+El nuevo SHA debera aprobar ambos automatismos. No se ejecuto CI aqui.
+
+## Proyecto proveedor informado (sin habilitacion)
+
+Google AI Studio, datos confirmados por responsable: proyecto State of the art,
+ID gen-lang-client-0540803393, numero391514188143 y clave de proyecto
+projects/391514188143. Nivel gratuito, facturacion no habilitada; modelo vigente
+gemini-3.5-flash-lite con15RPM,250000TPM,500RPD informados. API key existente,
+NO instalada en EC2. Inventario File Search aun pendiente de comprobacion.
+Son datos operativos para el plan/configuracion protegidos, no constantes de
+produccion ni permisos. No confundir cuota proveedor, presupuesto86/19/40 y
+capacidad interna126/15000; no se cambian valores, pacing ni limites. El input
+local no certifica TPM total del contexto recuperado ni garantiza coste/cuota.
+Mantener max_input_bytes propuesto30065728 sujeto a bytes/hashes admitidos AWS;
+no firmar/iniciar antes de cerrar inventario, politica y autorizacion individual.
 
 ## Validacion de este incremento y limites
 
@@ -416,6 +633,7 @@ Datos ficticios/HTTP cerrado, Windows y PostgreSQL stateoftheart_testing:
 
 No se ha probado transporte real, emitido permiso real, instalado credencial,
 aplicado migraciones ni accedido a AWS. Faltan CI del SHA final, comprobacion
-nativa de credenciales ficticias, activacion cerrada con FPM/PDF nuevo y decision
+del validador PHP de credenciales ficticias (aislamiento nativo38.2 ya aprobado),
+activacion cerrada con FPM/PDF nuevo y decision
 humana de proyecto/cuotas/coste/volumen/primer permiso/trafico. No se certifican
 como aprobados esos pendientes ni la validez cientifica del proveedor.

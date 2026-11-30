@@ -195,3 +195,31 @@ test('physical project lock failure blocks store before HTTP and retry preserves
         }
     }
 });
+
+test('early duplicate creation is blocked by the occupied provider without changing its durable claim', function () {
+    [$preparation, $authorization, $prefix] = linuxTrial();
+    app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($preparation, $prefix) {
+        $owner = $preparation->run->project->user;
+        $locks = app(FileSearchProviderLock::class);
+        $lease = $locks->acquire('projects/123456789012');
+        try {
+            $admission = app(FileSearchAdmission::class);
+            $claim = $admission->claim($owner, $preparation->run_id, $lease);
+            $admission->recordDispatchBarrier($owner, $claim, $lease, authorized: true, simulation: true);
+            $before = $preparation->fresh()->getAttributes();
+            $journal = file_get_contents($prefix.'.jsonl');
+            // The duplicate's prerequisite is valid; physical exclusion is the rejection.
+            expect(app(RequestFileSearchPreparation::class)->handle($owner, $preparation->run)->run_id)->toBe($preparation->run_id);
+            expect(fn () => $locks->acquire('projects/123456789012'))
+                ->toThrow(FileSearchCoordinationException::class, 'provider_busy');
+            expect(fn () => app(FileSearchStoreCreation::class)->handle($preparation->run_id))
+                ->toThrow(FileSearchCoordinationException::class, 'store_preparation_blocked');
+            expect($preparation->fresh()->getAttributes())->toBe($before)
+                ->and($preparation->operations()->where('state', 'dispatched')->count())->toBe(1)
+                ->and(file_get_contents($prefix.'.jsonl'))->toBe($journal);
+            Http::assertNothingSent();
+        } finally {
+            $lease->release();
+        }
+    });
+});
