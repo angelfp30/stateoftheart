@@ -11,7 +11,8 @@ no publica, instala, migra, autoriza permisos ni abre transporte.
 Rama integrate/aws-supervised-trial desde fix/linux-boundary-conformance
 3eb859e2420c07a4ef2f749520376364619e00b2, fusionada con
 feat/supervised-trial-tools 0689e03502a56ceedc6a187c1fcc12f2f299744a.
-Main queda en 15d2b39615b660048e121b6503417f216df9e892; las dos ramas fuente
+Durante aquella integracion local main permanecio en
+15d2b39615b660048e121b6503417f216df9e892; las dos ramas fuente
 conservan sus referencias. El conflicto en ESTADO_ACTUAL se resuelve conservando
 historiales y esta decision posterior.
 
@@ -191,3 +192,52 @@ APP_ENV=testing y stateoftheart_testing; la comprobacion de interfaz production
 cambia solo el entorno del contenedor durante lecturas y lo restaura antes de
 teardown. No hay migraciones sobre BD real. Reutilizar pruebas aprobadas de
 herramientas y workers; este incremento no reacredita Linux ni Gemini.
+
+## Correccion Unit tras publicacion de main
+
+La integracion y el ajuste de formato JSON se publicaron. CI funcional sobre
+5679e55633d65bf6a8e517aa08bcd99aae833329: 1798 aprobadas, 13 errores de
+SupervisedTrialPacketTest, una omitida, 20147 aserciones, 1618.89 s (datos del
+responsable). No son trece defectos del firmador: todos nacen del mismo config
+sin contenedor inicializado para ese archivo Unit.
+
+tests/bootstrap.php construye una aplicacion parcial con config para la guarda
+de BD. Ejecutar solo SupervisedTrialPacketTest aprovechaba accidentalmente ese
+estado: 13/37 aprobadas antes de corregir. ScientificProfileTest usa Tests/TestCase
+y su teardown vacia el contenedor. La prueba de paquetes heredaba PHPUnit puro
+(solo Feature recibe Tests/TestCase globalmente en Pest), de modo que no recreaba
+config antes de usar AnalysisConfiguration::defaults(2) en su fixture.
+Reproduccion causal en proceso nuevo: ScientificProfileTest seguido del archivo
+afectado, 22 aprobadas y los mismos 13 errores Target class [config] does not exist.
+
+Correccion minima: declarar Tests/TestCase en SupervisedTrialPacketTest. No se
+modifican fixture, produccion, configuracion, contratos, modelos ni presupuestos.
+El firmador sigue creando su propio Container con Repository exclusivamente
+scientific, sin kernel/dotenv/BD/HTTP. Sus subprocesos inspect/sign/verify y
+rechazos existentes ahora llevan una comprobacion de cierre: falla si se carga
+Application/Dotenv, aparecen bindings db/http/env o el repositorio deja de ser
+exclusivamente scientific. Solo claves sinteticas cifradas; limpieza del temporal.
+
+Validacion corregida en procesos PHP nuevos: archivo afectado 13 pruebas/37
+aserciones; junto a ScientificProfileTest y ScientificClientTest, 72/217 aprobadas.
+El caso CLI ejecuta programas hijos independientes, sin heredar el contenedor PHP.
+PHPStan nivel 7 sobre todos los paths configurados: cero errores. Pint del
+archivo afectado, formato Markdown/enlaces y diff aprobados; no repetir suite funcional completa
+ni los aproximadamente 31 minutos Linux por este cambio exclusivamente de pruebas.
+
+La omision esperada del CI es BibliographyLegacyTest: reads the bibliography
+baseline produced by the previous implementation. Requiere el baseline privado
+validation/bibliography/legacy-v1.json en scientific_products, no versionado ni
+creado/restaurado por el workflow. Sin ese archivo se omite explicitamente,
+como documenta BIBLIOGRAFIA_MINIMA_MVP; no fabricar una copia con codigo nuevo
+ni publicar evidencia privada para volverlo verde. No se aporto el JUnit final
+de esa ejecucion para cotejar independientemente su etiqueta skipped.
+
+El responsable informa Linux Operational completo aprobado y preflight EC2
+90 s aprobado: watchdog, status 9, MainPID cero y backend desaparecido antes de
+liberar holder. Preflight 150 s sigue pendiente de resultado. Candidata
+5679e556 descargada, Composer/parche/requisitos aprobados y cinco migraciones
+pendientes; current sigue 8d8f31f. Esta correccion no invalida contencion/workers
+ni exige modificar la candidata PHP; el artefacto frontend desplegable debe
+seguir correspondiendo al SHA final cuyo CI funcional apruebe. No se accede a
+AWS ni se aplican migraciones/habilitaciones desde este incremento.

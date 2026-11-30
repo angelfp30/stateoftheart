@@ -5,6 +5,9 @@ use App\Services\FileSearch\FileSearchTrialAuthorization;
 use App\Services\Operations\SupervisedTrialPacket as Packet;
 use Symfony\Component\Process\Process;
 use Tests\Support\SupervisedTrialFixtures as F;
+use Tests\TestCase;
+
+pest()->extend(TestCase::class);
 
 it('validates seven articles and verifies a fictitious encrypted offline signature', function () {
     $packet = F::packet();
@@ -80,7 +83,23 @@ it('runs the offline CLI without booting Laravel and never replaces output', fun
         file_put_contents($root.'/packet.json', Packet::json($p));
         file_put_contents($root.'/key.pem', $private);
         file_put_contents($root.'/authority.pub', $public);
-        $base = [PHP_BINARY, dirname(__DIR__, 2).'/tools/supervised-trial.php'];
+        // Every subprocess must retain the offline tool's own minimal container,
+        // regardless of the Laravel application used to construct this fixture.
+        file_put_contents($root.'/offline-guard.php', <<<'PHP'
+<?php
+register_shutdown_function(static function (): void {
+    $container = \Illuminate\Container\Container::getInstance();
+    if (class_exists(\Illuminate\Foundation\Application::class, false)
+        || class_exists(\Dotenv\Dotenv::class, false)
+        || $container->bound('db') || $container->bound('http') || $container->bound('env')
+        || ! $container->bound('config')
+        || array_keys($container->make('config')->all()) !== ['scientific']) {
+        fwrite(STDERR, "offline_boundary_violated\n");
+        exit(70);
+    }
+});
+PHP);
+        $base = [PHP_BINARY, '-d', 'auto_prepend_file='.$root.'/offline-guard.php', dirname(__DIR__, 2).'/tools/supervised-trial.php'];
         $common = [$root.'/packet.json', '--expect-sha256', hash('sha256', Packet::json($p)), '--fixture', 'yes'];
         $process = new Process([...$base, 'inspect', ...$common]);
         $process->mustRun();
