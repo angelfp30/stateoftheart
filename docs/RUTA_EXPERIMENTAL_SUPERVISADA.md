@@ -1,5 +1,10 @@
 # Propuesta de ruta experimental supervisada
 
+> Decision posterior: se conserva este historial; la instalacion CLI separada
+> queda sustituida por [integracion AWS con interfaz](INTEGRACION_AWS_SUPERVISADA.md).
+> El responsable informa boundary 15/15, blocked 3/3 y scientific 5/5 aprobados.
+> La conformidad EC2 y habilitacion real siguen pendientes. Primer corpus prioritario.
+
 29 de noviembre de 2026. **Propuesta para aprobacion; no implementada.**
 Objetivo: un ensayo academico autentico, reproducible y acotado. No equivale a
 conformidad productiva completa ni habilita transporte, credenciales o permisos.

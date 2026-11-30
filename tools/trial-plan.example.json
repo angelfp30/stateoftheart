@@ -1,0 +1,21 @@
+{
+  "operator": "stateoftheart-worker",
+  "provider_project_key": null,
+  "policy": {
+    "version": 1,
+    "max_concurrent_requests": 1,
+    "min_request_interval_seconds": 20,
+    "max_requests_per_window": 126,
+    "request_window_seconds": 15000,
+    "max_requests_per_preparation": 86,
+    "max_polls_per_document": 12,
+    "max_pages_per_verification": 10,
+    "document_window_seconds": 600,
+    "preparation_window_seconds": 7200,
+    "max_input_bytes": null,
+    "cleanup_request_reserve": 40
+  },
+  "budgets": {"preparation": 86, "science": 19, "cleanup": 40, "total": 145},
+  "windows": {"preparation": 7200, "science": 3600, "cleanup": 4200},
+  "local_input": {"bytes_per_request": 375000, "estimated_tokens_per_request": 125000}
+}

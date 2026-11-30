@@ -1,5 +1,10 @@
 # Boundary, capacidad y ejecución privada supervisada
 
+> Decision posterior: se conserva este historial; la instalacion CLI separada
+> queda sustituida por [integracion AWS con interfaz](INTEGRACION_AWS_SUPERVISADA.md).
+> El responsable informa boundary 15/15, blocked 3/3 y scientific 5/5 aprobados.
+> La conformidad EC2 y habilitacion real siguen pendientes. Primer corpus prioritario.
+
 > Prioridad posterior: primer corpus autentico; ampliacion de capacidad y R0+3150
 > pospuestos. Consultar [estado vigente](PRIMER_CORPUS_PRIVADO.md). Los valores
 > ampliados de este documento quedan como analisis historico, sin autorizacion.

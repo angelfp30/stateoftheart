@@ -1,0 +1,11 @@
+# Optional supervised drop-in for the existing installation; replace REPLACE_SHA.
+# Freeze the approved release for this run. No second database, storage or .env.
+[Service]
+WorkingDirectory=/var/www/stateoftheart/releases/REPLACE_SHA
+ExecStart=
+ExecStart=/usr/bin/php /var/www/stateoftheart/releases/REPLACE_SHA/artisan file-search:trial-work --operator=${TRIAL_OPERATOR} --action=science-work
+EnvironmentFile=
+EnvironmentFile=/etc/stateoftheart/science-%i.env
+Environment=APP_ENV=production LARAVEL_STORAGE_PATH=/var/www/stateoftheart/shared/storage
+ReadWritePaths=
+ReadWritePaths=/var/www/stateoftheart/shared/storage /etc/stateoftheart/file-search-trial/state.jsonl

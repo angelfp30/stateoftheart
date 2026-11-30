@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Actions\DeleteDocument;
 use App\Actions\DownloadDocument;
+use App\Actions\UpdateDocumentBibliography;
 use App\Actions\UploadDocument;
 use App\Exceptions\DocumentOperationFailed;
 use App\Exceptions\ProjectFilesBusy;
@@ -12,15 +13,12 @@ use App\Http\Requests\Documents\StoreDocumentRequest;
 use App\Http\Requests\Documents\UpdateBibliographicMetadataRequest;
 use App\Models\Document;
 use App\Models\Project;
-use App\Services\Documents\ProjectFileLock;
-use App\Support\BibliographicMetadata;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -74,18 +72,10 @@ class DocumentController extends Controller
         }
     }
 
-    public function updateBibliography(UpdateBibliographicMetadataRequest $request, Project $project, Document $document, ProjectFileLock $locks): RedirectResponse
+    public function updateBibliography(UpdateBibliographicMetadataRequest $request, Project $project, Document $document, UpdateDocumentBibliography $update): RedirectResponse
     {
-        $metadata = BibliographicMetadata::validate($request->input('bibliographic_metadata'));
         try {
-            $locks->exclusive($project->id, fn () => DB::transaction(function () use ($project, $document, $metadata): void {
-                $current = Project::query()->whereKey($project->id)->lockForUpdate()->firstOrFail();
-                Gate::authorize('view', $current);
-                $locked = $current->documents()->whereKey($document->id)->lockForUpdate()->firstOrFail();
-                Gate::authorize('updateBibliography', $locked);
-                $locked->bibliographic_metadata = $metadata;
-                $locked->save();
-            }));
+            $update->handle($request->user(), $project, $document, $request->input('bibliographic_metadata'));
         } catch (ProjectFilesBusy $exception) {
             throw ValidationException::withMessages(['bibliographic_metadata' => $exception->getMessage()]);
         }

@@ -1,5 +1,10 @@
 # Primer corpus autentico: recuperacion y release privada
 
+> Decision posterior: se conserva este historial; la instalacion CLI separada
+> queda sustituida por [integracion AWS con interfaz](INTEGRACION_AWS_SUPERVISADA.md).
+> El responsable informa boundary 15/15, blocked 3/3 y scientific 5/5 aprobados.
+> La conformidad EC2 y habilitacion real siguen pendientes. Primer corpus prioritario.
+
 29 de noviembre de 2026. Correccion de pruebas y propuesta operativa; ningun
 comando de instalacion de este documento se ha ejecutado en AWS. No autoriza
 transporte, permisos, migraciones reales ni integracion de ramas.

@@ -212,3 +212,29 @@ test('status polling is read only and downloads reuse the verified generation fo
         ->and(Bus::dispatched(AdvanceScientificProcessing::class)->count())->toBe($dispatches);
     Http::assertNothingSent();
 });
+
+test('production interface reads a CLI admitted run without opening web processing', function () {
+    [$run] = ScientificFixtures::ready();
+    $owner = $run->project->user;
+    app(RequestScientificProcessing::class)->handle($owner, $run, config('gemini.model'));
+    interfaceAdvance($run, 2);
+    Http::fake();
+    $this->actingAs($owner);
+    app()->instance('env', 'production');
+    try {
+        $this->get(route('projects.analyses.show', [$run->project, $run]))->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->component('analyses/Show')
+                ->where('analysis.id', $run->id)->where('canStart', false)
+                ->where('results.availability', 'partial')->where('results.simulation_only', true));
+        foreach (['html', 'json'] as $format) {
+            $this->get(route('projects.analyses.download', [$run->project, $run, $format]))->assertOk();
+        }
+        $this->withSession(['_token' => 'synthetic-csrf-token'])
+            ->post(route('projects.analyses.start', [$run->project, $run]), ['_token' => 'synthetic-csrf-token'])
+            ->assertSessionHasErrors('analysis');
+        expect(AnalysisPresentation::canStart())->toBeFalse();
+        Http::assertNothingSent();
+    } finally {
+        app()->instance('env', 'testing');
+    }
+});
