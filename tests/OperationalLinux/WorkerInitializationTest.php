@@ -230,3 +230,48 @@ test('initialization rejects effectively writable code using the production guar
         privateRuntimeCleanup($root);
     }
 });
+
+test('isolated EC2 storage scripts complete web worker verify and reject reuse', function () {
+    $previous = umask(0007);
+    $root = privateRuntimeRoot();
+    $unit = 'stateoftheart-storage-preflight-'.bin2hex(random_bytes(12)).'.service';
+    try {
+        $web = new Process([PHP_BINARY, dirname(__DIR__, 2).'/ops/preflight-storage.php', 'web', $root],
+            null, ['APP_ENV' => 'testing', 'DB_CONNECTION' => 'must_not_connect', 'GEMINI_API_KEY' => '']);
+        $web->setTimeout(15)->mustRun();
+        expect(json_decode($web->getOutput(), true)['mode'])->toBe('web');
+        $used = new Process([PHP_BINARY, dirname(__DIR__, 2).'/ops/preflight-storage.php', 'web', $root],
+            null, ['APP_ENV' => 'testing']);
+        $used->setTimeout(15)->run();
+        expect($used->getExitCode())->toBe(1)->and($used->getErrorOutput())->toContain('synthetic_output_exists');
+        $probe = new Process(['sudo', '-n', '/usr/bin/systemd-run', '--quiet', '--wait', '--pipe', '--collect',
+            '--service-type=exec', '--unit='.$unit, '--property=RuntimeMaxSec=15s', '--property=TimeoutStopSec=1s',
+            '--property=KillMode=control-group', '--property=User=nobody', '--property=Group='.(string) posix_getegid(),
+            '--property=UMask=0007', '--property=NoNewPrivileges=yes', '--property=CapabilityBoundingSet=',
+            '--property=AmbientCapabilities=', '--property=ProtectSystem=strict', '--property=ReadWritePaths='.$root,
+            '--property=ReadOnlyPaths='.$root.'/configuration.json', '--setenv=APP_ENV=testing',
+            PHP_BINARY, dirname(__DIR__).'/Support/private_runtime_probe.php', $root.'/configuration.json']);
+        $probe->setTimeout(20)->mustRun();
+        $result = json_decode($probe->getOutput(), true, 32, JSON_THROW_ON_ERROR);
+        expect($result['uid'])->toBe(posix_getpwnam('nobody')['uid']);
+        expect(array_keys($result['disks']))->toBe(['documents', 'local', 'scientific_products']);
+        foreach ($result['disks'] as $operations) {
+            expect($operations['cross_read'])->toBeTrue()->and($operations['own_write'])->toBeTrue()
+                ->and($operations['foreign_put_supported'])->toBeFalse()->and($operations['partial_content_changed'])->toBeTrue()
+                ->and($operations['lock_inode_preserved'])->toBeTrue()->and($operations['exclusive_created'])->toBeTrue();
+        }
+        $verify = new Process([PHP_BINARY, dirname(__DIR__, 2).'/ops/preflight-storage.php', 'verify', $root],
+            null, ['APP_ENV' => 'testing', 'DB_CONNECTION' => 'must_not_connect', 'GEMINI_API_KEY' => '']);
+        $verify->setTimeout(15)->mustRun();
+        expect(json_decode($verify->getOutput(), true)['mode'])->toBe('verify');
+        foreach (['documents', 'local', 'scientific_products'] as $name) {
+            expect(file_get_contents($root.'/'.$name.'/web/probe'))->toBe('web-restored');
+        }
+        expect(file_get_contents($root.'/scientific_products/web/manifest.enc'))->toBe('web-atomic');
+    } finally {
+        $stop = new Process(['sudo', '-n', '/usr/bin/systemctl', 'stop', $unit]);
+        $stop->setTimeout(5)->run();
+        umask($previous);
+        privateRuntimeCleanup($root);
+    }
+});

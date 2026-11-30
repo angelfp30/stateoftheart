@@ -2,28 +2,61 @@
 
 use App\Services\Products\ScientificProductRenderer;
 use App\Support\PrivateRuntimeDirectory;
-use Illuminate\Container\Container;
 use Illuminate\Filesystem\FilesystemManager;
+use Illuminate\Foundation\Application;
 use League\Flysystem\UnableToSetVisibility;
 
-// Disposable Linux CI only: no Laravel kernel, dotenv, database or provider.
+// Disposable Linux CI / EC2 preflight only: no kernel/dotenv bootstrap, database or HTTP.
 require dirname(__DIR__, 2).'/vendor/autoload.php';
 if (PHP_OS_FAMILY !== 'Linux' || getenv('APP_ENV') !== 'testing' || posix_geteuid() === 0) {
     throw new RuntimeException('Isolated unprivileged Linux probe required.');
 }
-$descriptor = realpath($argv[1]);
-$prefix = realpath(dirname(__DIR__, 2).'/storage/framework/testing').'/private-runtime-';
-if ($descriptor === false || ! str_starts_with($descriptor, $prefix)) {
+$descriptorPath = $argv[1] ?? '';
+$descriptor = realpath($descriptorPath);
+$parent = realpath(dirname(__DIR__, 2).'/storage/framework/testing');
+$prefix = $parent.'/private-runtime-';
+$root = $descriptor === false ? '' : dirname($descriptor);
+if ($parent === false || $descriptor === false || is_link($descriptorPath)
+    || basename($descriptor) !== 'configuration.json' || ! str_starts_with($root, $prefix)
+    || ! preg_match('/\A[a-f0-9]{24}\z/', substr($root, strlen($prefix)))) {
     throw new RuntimeException('Invalid disposable descriptor.');
 }
-$configurations = json_decode(file_get_contents($descriptor), true, 32, JSON_THROW_ON_ERROR);
-$manager = new FilesystemManager(new Container);
-$results = [];
+$bytes = file_get_contents($descriptor);
+if ($bytes === false) {
+    throw new RuntimeException('Unreadable disposable descriptor.');
+}
+$configurations = json_decode($bytes, true, 32, JSON_THROW_ON_ERROR);
+$names = ['documents', 'local', 'scientific_products'];
+if (! is_array($configurations) || array_keys($configurations) !== $names) {
+    throw new RuntimeException('Incomplete disposable disks.');
+}
+// Validate the complete descriptor before creating an adapter or writing a probe.
 foreach ($configurations as $name => $config) {
-    if (! in_array($name, ['documents', 'local', 'scientific_products'], true)
-        || ! str_starts_with(realpath($config['root']), dirname($descriptor).'/')) {
+    $expected = $root.'/'.$name;
+    if (! is_array($config) || ($config['driver'] ?? null) !== 'local' || ($config['root'] ?? null) !== $expected
+        || ! is_dir($expected) || is_link($expected) || realpath($expected) !== $expected) {
         throw new RuntimeException('Invalid disposable disk.');
     }
+    $required = ['web', 'web/probe', 'web/shared.lock'];
+    if ($name === 'scientific_products') {
+        $required[] = 'web/manifest.enc';
+    }
+    foreach ($required as $relative) {
+        $path = $expected.'/'.$relative;
+        if (is_link($path) || realpath($path) !== $path
+            || ($relative === 'web' ? ! is_dir($path) : ! is_file($path))) {
+            throw new RuntimeException('Missing or unsafe disposable input.');
+        }
+    }
+    foreach ([$expected.'/worker', $expected.'/web/exclusive'] as $output) {
+        if (file_exists($output) || is_link($output)) {
+            throw new RuntimeException('Disposable worker output exists.');
+        }
+    }
+}
+$manager = new FilesystemManager(new Application(dirname(__DIR__, 2))); // Paths only; no kernel/dotenv bootstrap or DB.
+$results = [];
+foreach ($configurations as $name => $config) {
     // Surface adapter failures even for local, whose normal Laravel wrapper returns false.
     $config['throw'] = true;
     $disk = $manager->createLocalDriver($config, $name);

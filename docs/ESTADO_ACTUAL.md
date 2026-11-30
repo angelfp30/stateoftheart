@@ -1,7 +1,8 @@
 # Estado operativo de Stateoftheart
 
-Actualizado: 29 de noviembre de 2026.
-[Incremento vigente](INTEGRACION_AWS_SUPERVISADA.md).
+Actualizado: 30 de noviembre de 2026.
+[Incremento vigente: sonda de discos](PREFLIGHT_EC2_SUPERVISADO.md).
+[Integracion y correccion Unit anteriores](INTEGRACION_AWS_SUPERVISADA.md).
 [Historial de conformidad](PRIMER_CORPUS_PRIVADO.md).
 [Herramientas](HERRAMIENTAS_ENSAYO_SUPERVISADO.md).
 
@@ -15,45 +16,31 @@ Actualizado: 29 de noviembre de 2026.
 - Los 25 corpus siguen planificados; completarlos antes de entrega no se exige.
   Capacidad compartida 126/15000 y presupuestos intactos; R0+3150 pospuesto.
 
-## Integracion publicada y correccion actual
+## Integracion y evidencia recibida
 
-- Integracion ab081b7 y formato JSON 5679e556 publicados en main. Este incremento
-  parte de 5679e55633d65bf6a8e517aa08bcd99aae833329 en main, solo pruebas/docs;
-  commit local autorizado, sin push. Ramas fuente y worktree experimental intactos.
-- Unico conflicto: este resumen. Historiales conservados con nota de decision
-  posterior; las instrucciones activas apuntan a la instalacion compartida.
-- Herramientas de ingesta/exportacion ahora exigen CLI production y BD/rol
-  efectivos iguales a la conexion configurada, raiz releases/SHA y shared/storage
-  existentes. Fuera de testing rechazan stateoftheart_testing. HTTP cerrado.
-- Ejemplos de drop-in fijan SHA dentro de raiz existente; sin alterar unidades
-  base, identidades, plazos, coordinadores, P1-P6, modelos, prompts o validadores.
+- Integracion ab081b7 y correccion Unit 8aa3466 publicadas en main; CI funcional
+  de 8aa346688638da1da3709aeee2ac81809d056649 aprobado. Linux completo aprobado.
+- Boundary 15/15, blocked 3/3, scientific 5/5 conservados. Workers y mecanismos
+  de contencion no cambian; no repetirlos por corregir la sonda de discos.
+- EC2: preflight PG/descendientes 90 s y 150 s aprobados; autoridad protegida y
+  diario append-only bajo systemd aprobados segun responsable. Terminacion local
+  no acredita cancelacion remota. Falta sonda de discos y prueba FPM nueva.
+- Main parte de 8aa3466 para esta correccion, staging/commit local autorizados;
+  sin push/CI/AWS. Ramas fuente y worktree experimental no se modifican.
 
-## Evidencia operativa recibida
+## Correccion focalizada de almacenamiento
 
-- Responsable confirma boundary 15/15, blocked 3/3 y scientific 5/5; ademas
-  Linux Operational completo aprobado (~31 minutos). No repetir por este cambio.
-- Preflight nativo EC2 90 s aprobado por responsable: Result=watchdog,
-  ExecMainStatus=9, MainPID=0 y backend PG ausente antes de liberar holder.
-  Preflight 150 s aun en curso; falta su resultado. No afirmar conformidad completa.
-- Ninguna evidencia de terminacion local significa cancelacion remota.
-
-## Fallo funcional y correccion Unit
-
-- CI 5679e556: 1798 aprobadas, 13 fallidas, una omitida; 20147 aserciones.
-  Los 13 fallos comparten config ausente en fixture de SupervisedTrialPacketTest.
-- Archivo Unit heredaba PHPUnit puro; solo Feature recibe Tests/TestCase por Pest.
-  Aislado aprovechaba app parcial del bootstrap (13/37), pero el teardown de una
-  prueba Laravel anterior vacia el contenedor. Pareja causal reproducida: 22
-  aprobadas + los mismos 13 errores. No defecto productivo del firmador.
-- Correccion: Tests/TestCase explicito en ese archivo. CLI permanece sin cambios,
-  con Container/Repository minimo propio; nueva guarda de subprocesos rechaza
-  Application/Dotenv, bindings db/http/env y configuracion distinta de scientific.
-- Corregido: 13 pruebas/37 aserciones en proceso nuevo; junto a ScientificProfile
-  y ScientificClient, 72/217. Inspect/sign/verify ejecutados en procesos hijos.
-- PHPStan completo de los paths configurados: cero errores; Pint, Markdown,
-  enlaces y diff aprobados. Ningun cambio productivo ni repeticion de Linux.
-- Omision esperada: BibliographyLegacyTest por baseline privado v1 ausente del
-  checkout/CI. No se fabrica/versiona; falta JUnit final para cotejar su etiqueta.
+- preflight-storage web rechazaba su propio directorio: createLocalDriver crea
+  la raiz inmediatamente (Laravel13.40/FlysystemLocal3.35.3), antes del is_dir.
+- Se comprueban TODOS los destinos/descriptor antes de construir adaptadores;
+  archivos/symlinks/preexistencias se rechazan. Verify tampoco crea raices faltantes.
+- Worker exige descriptor completo con los tres discos y entradas canonicas,
+  sin symlinks ni salidas previas. Cierra falso exito de descriptor vacio.
+- Sin cambios en codigo productivo/config/contratos/permisos, workers o barreras.
+  Se conservan controles negativos chmod, escritura parcial, locks, UID y modos.
+- Regresion native preparada: scripts reales web -> worker distinto -> verify,
+  raiz nueva/reutilizada, preexistencias parciales, descriptor y verify faltantes.
+  Windows no acredita estos casos. Seleccion Ubuntu exacta en preflight.
 
 ## Herramientas e interfaz
 
@@ -68,33 +55,32 @@ Actualizado: 29 de noviembre de 2026.
 
 ## Validacion local
 
-- Ingesta positiva y rechazo de BD testing fuera de testing: 2 pruebas/52
-  aserciones; desajuste de identidad efectiva de BD: 1 prueba/6 aserciones.
-- Interfaz: tres regresiones existentes aprobadas (propietario/scope, inicio
-  cerrado y productos parciales/completos con descargas); nueva lectura en
-  production con inicio cerrado: 1 prueba/23 aserciones. Sin HTTP al consultar.
-- La primera ejecucion de la nueva prueba fallo por omitir CSRF al dejar testing;
-  corregida enviando token normal, sin desactivar middleware. Solo se repitio ese caso.
-- PHPStan nivel 7 previo del helper adaptado: cero errores. Se retiro una comprobacion
-  redundante del tipo string ya garantizado por la API; sin supresiones.
-- Reutilizadas pruebas previas de exportacion 1/68, acciones HTTP 56 casos y
-  herramientas de firma/supervision; no modificadas sus implementaciones.
-- Pint y formato Markdown aprobados; enlaces locales de ocho documentos y
-  sintaxis Bash de 23 bloques aprobados sin ejecutar comandos. Diff sin errores.
-  No nuevas suites Linux ni ejecuciones de comandos AWS.
-- Windows/HTTP fake no acreditan permisos POSIX, FPM, cgroups, EC2 o proveedor real.
+- Ocho pruebas/40 aserciones aprobadas: adaptadores reales, camino offline de
+  tres discos/DOCX y paquetes prod, rechazo Windows antes de outputs, mas
+  regresiones de discos/directorios privados. HTTP/BD de aplicacion no usados.
+- PHPStan nivel 7 especifico de ambas sondas: cero errores. Pint/sintaxis PHP,
+  formato/enlaces Markdown y diff aprobados.
+- Unit/firmador anteriores 13/37 y combinada 72/217 vigentes, CI funcional luego
+  aprobado. Omision esperada baseline privado bibliografico v1 conservada.
+- No nueva conformidad Linux afirmada, ni suite completa repetida. Futuro push
+  incluye tests/Support y puede disparar Linux full automatico; no duplicarlo
+  manualmente. No se cambia workflow ni se crean scopes.
 
 ## AWS y bloqueos indispensables
 
 - Release activa 8d8f31f, once migraciones. Candidata 5679e556 descargada en
   EC2; Composer/parche/requisitos aprobados, cinco migraciones pendientes.
   Necesita CI funcional y frontend del SHA final exacto (solo push/main).
-- Reutilizar Ubuntu24.04.5/systemd255.4/PG18.7/PHP8.3.6 y recursos inspeccionados.
-  Worker/runtime ya existen; www-data necesita grupo runtime y UMask efectiva.
-- Respaldo previo restaurado aisladamente; actualizar/custodiar externamente
-  antes de cambios. Preflight sintetico FPM/worker, locks, discos, ledger,
-  cgroups/PG y permisos efectivos: usar evidencia recibida sin reconstruir BD real;
-  no confundir preflight 90 s aprobado con todos los controles acreditados.
+- Ubuntu24.04.5/systemd255.4/PG18.7/PHP8.3.6 y recursos inspeccionados vigentes.
+  www-data ya en runtime988; FPM activo con UMask0007; storage/locks2770/0660.
+  Worker lee .env sin escritura en codigo/config/vendor/bootstrap/cache.
+- Respaldo actualizado AES256 verificado y custodiado externamente en Windows;
+  restauracion aislada previa conservada. Login/PDF historico aprobados.
+- No usar nuevas cargas de web8d8f31f para el corpus: su mapa privado sigue
+  0600/0700 (2700 heredando setgid), inaccesible al worker pese a grupo/UMask.
+  Esperar activacion final y prueba nueva FPM/worker; no modificar current aqui.
+- Conservar los dos PF_ROOT fallidos; nueva sonda usa TOKEN/raiz nueva. Ningun
+  borrado/chmod de historicos ni repeticion PG/90/150 requerida por este fix.
 - Politica bytes segun siete PDF reales, proyecto/cuotas/coste y capacidad disponible.
   Pin vacio, LINUX_OPERATIONALLY_APPROVED=false y allow_real=false conservados.
 - Tras evidencia EC2, incremento de habilitacion separado con opt-in CLI protegido,

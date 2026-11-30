@@ -4,9 +4,11 @@
 > Ver [instalacion vigente](INTEGRACION_AWS_SUPERVISADA.md).
 > Reutilizar evidencia recibida salvo cambios que la invaliden. Transporte cerrado.
 
-Preparado para revision; NINGUN comando de este documento se ha ejecutado en AWS.
-La inspeccion de solo lectura esta autorizada al responsable. Crear recursos
-sinteticos e instalar permisos/unidades necesitan autorizacion aparte; FPM requiere grupo runtime y UMask en el despliegue aprobado.
+Actualizacion recibida el 30 de noviembre de 2026: el responsable ejecuto y
+aprobo en EC2 contencion/PG 90 y 150 s y autoridad/diario append-only bajo
+systemd. Esta informacion sustituye los pendientes anteriores, sin afirmar que
+la sonda de discos haya aprobado: fallo al empezar web. Codex no ejecuta AWS.
+Instalaciones o repeticiones adicionales requieren autorizacion operativa aparte.
 Codex no accede a AWS. No ejecutar migraciones/pruebas reconstructivas sobre la
 BD de aplicacion ni convertir las sondas siguientes en una aprobacion automatica.
 
@@ -18,12 +20,16 @@ extensiones necesarias/PCNTL/POSIX disponibles, cgroup v2/ext4; RAM 1.9 GiB
 ni repetir esas inspecciones salvo cambio efectivo o al comprobar la release final.
 
 deploy UID/GID 1001; www-data 33; worker 999 sin login/grupos adicionales;
-group runtime 988 ya creado. www-data aun necesita pertenecer a runtime y UMask=0007 efectiva;
-esta instalacion sera compartida por la web y CLI. Codigo/ancestros readonly; configuracion y storage privados.
-Release recibida 8d8f31f, once migraciones aplicadas. Backup cifrado anterior
-con checksum y restauracion aislada aprobados; faltan copia externa y backup
-actualizado previo a despliegue/migraciones. No es necesario repetir restauracion
-por este incremento de herramientas; preservar la evidencia de la ya realizada.
+group runtime 988 creado y www-data incorporado como grupo suplementario;
+FPM activo con UMask=0007 configurada. Runtime/locks ajustados a 2770/0660;
+worker lee .env pero no escribe codigo/config/vendor/bootstrap/cache.
+Comprobar identidades efectivas durante la sonda; no repetir instalaciones ya realizadas.
+Release publica 8d8f31f, once migraciones; candidata 5679e556 con Composer,
+parche PDF y requisitos aprobados, cinco migraciones pendientes. CI funcional
+8aa3466 y Linux completo aprobados segun responsable. Backup actualizado AES256
+verificado y custodiado externamente en Windows, mas restauracion aislada previa;
+no repetir esos pasos sin un cambio que invalide la evidencia. Login y descarga
+historica aprobados despues del mantenimiento.
 
 ## Inspeccion adicional de solo lectura
 
@@ -79,25 +85,29 @@ aplica solo a sesiones del worker/probe. Registrar versiones/FK migratorias
 pendientes con file list y artisan migrate:status desde candidata con transporte
 cerrado (solo consulta), sin ejecutar migrate. Mantener APP_KEY estable.
 
-## Prerrequisitos de instalacion pendientes (autorizacion separada)
+## Instalacion y comprobaciones restantes
 
-- Incorporar www-data a stateoftheart-runtime tras autorizacion, instalar el
-  drop-in FPM UMask=0007 y reiniciar FPM en la ventana de mantenimiento.
-  Verificar grupos y Umask de un hijo FPM efectivo. Worker dedicado sin sudo.
-- Release/ancestros/config/cache readonly para worker; .env persistente 0640
-  legible por runtime; no cambiar APP_KEY. Autoridad/journal con contrato root-owned.
-- Storage privado compartido 0660/2770, ACL sin acceso de otros; precrear
-  app/private/document-locks y file-search-locks como directorios setgid. No
-  cambiar inode de locks activos ni chmod de archivos ajenos desde un worker.
-- Instalar plantillas originales y drop-ins readonly, solo ledger RW; no iniciar
-  workers reales. Composer --no-dev del lockfile + parche PDF, artefacto frontend del mismo SHA,
-  dependencias ya requeridas y migraciones funcionales pendientes tras backup.
-- Para PG sintetico, disponer de stateoftheart_testing aislada y login de prueba
-  sin administracion ni privilegios sobre tablas de aplicacion. Las sondas NO
-  crean tablas ni migran. No usar credenciales de aplicacion/postgres en el worker.
-  PGDATABASE esta fijado y contrastado antes de ejecutar cualquier SQL de prueba.
+- Grupo/UMask/permisos/lectura .env ya preparados segun responsable; verificar
+  efectos durante sondas. No sustituir sus comprobaciones por chmod masivo.
+- Codigo, vendor, bootstrap/cache y ancestros readonly para worker, unidades y
+  autoridad protegidas; .env legible sin escritura. No cambiar APP_KEY.
+- Conservar inodes de locks/diarios, grupo heredado y documents como directorio
+  real. Public sigue sin cambios. Solo rutas sinteticas nuevas en este preflight.
+- No iniciar workers reales. Para pruebas con PG, usar solo stateoftheart_testing
+  y login sintetico sin privilegios sobre aplicacion; ya acreditadas ambas
+  contenciones, no repetirlas por corregir esta sonda de almacenamiento.
+- Cinco migraciones siguen pendientes y no se ejecutan aqui. La sonda de discos
+  no carga kernel ni dotenv, no conecta BD, no necesita dev-dependencies o Node.
 
 ## Sonda privada entre identidades (sin BD, HTTP ni permisos de ensayo)
+
+La correccion del 30/11/2026 mantiene el procedimiento siguiente, con un TOKEN
+NUEVO. Conservar los dos directorios fallidos para evidencia; no reutilizarlos,
+no borrarlos por comodin ni interpretar su existencia como error de permisos.
+La comprobacion ahora recorre TODOS los destinos antes de construir adaptadores.
+Incluye descriptor, archivos, symlinks y raices faltantes; verify no crea entradas.
+Worker exige los tres discos y sus entradas antes de escribir. Los rechazos de
+chmod ajeno, escritura parcial, locks e identidades permanecen exigidos.
 
 Estas sondas reutilizan el adaptador y private_runtime_probe del incremento
 Flysystem. Se instalan con la candidata aprobada, sin dependencias de desarrollo.
@@ -247,10 +257,83 @@ La evidencia EC2 incluye SHA real de candidata, versiones, identidades FPM/CLI
 activas, permisos/ACL/inodes, ledger sintetico append-only, unidades/cgroups,
 plazos y backend desaparecido antes del desbloqueo. Reutiliza CI para ciclo
 Laravel, locks adversariales, redelivery, generaciones y recibos; cualquier
-incompatibilidad real EC2 bloquea habilitacion. Las sondas preparadas hoy NO
-son evidencia ejecutada ni aprobacion Linux. No comprueban cancelacion remota.
+incompatibilidad real EC2 bloquea habilitacion. La preparacion de scripts NO
+es evidencia ejecutada: usar solo resultados reportados por el responsable;
+90/150 s y diario ya acreditados, discos aun pendientes. No se acredita cancelacion remota.
 
 La release final debe conservar las configuraciones acreditadas. Pin/constante
 Linux/opt-in requieren revision posterior; preflight no necesita abrirlos.
-Backup actualizado, custodia externa, migraciones pendientes, consentimiento,
-proyecto/cuotas y tamanos reales siguen siendo decisiones del responsable.
+Backup actualizado y custodia externa recibidos como completos. Migraciones,
+consentimiento, proyecto/cuotas y tamanos reales siguen pendientes de autorizacion.
+
+## Causa acreditada y regresion focalizada
+
+Lockfile: laravel/framework v13.40.0, league/flysystem 3.36.0 y
+league/flysystem-local 3.35.3. FilesystemManager::createLocalDriver construye
+LocalFilesystemAdapter con lazy_root_creation=false por defecto; su constructor
+llama ensureRootDirectoryExists. La sonda anterior creaba documents y luego
+rechazaba su propia creacion como synthetic_output_exists. No era un defecto
+de permisos de EC2. Ahora rechaza cualquier destino preexistente ANTES de
+inicializar el primero, incluido si solo existe el ultimo disco o el descriptor.
+
+La revision encontro que verify podia crear discos ausentes y que el probe
+worker aceptaba un descriptor vacio/incompleto como exito; ambas condiciones
+se rechazan antes de adaptar/escribir. Se verifican entradas canonicas sin
+symlinks, salidas worker nuevas y DOCX privado. FilesystemManager recibe
+Application para su contrato de tipos; se construye solo para paths (registra
+servicios base del framework), sin kernel ni bootstrap dotenv/BD de aplicacion.
+El nuevo diagnostico web/verify imprime solo tokens fijos, nunca paths o entorno.
+
+Unit portable: adaptadores reales demuestran creacion anticipada; subprocess
+prueba escritura/lectura de los tres discos y DOCX con paquetes marcados
+produccion, sin app bootstrap, Dotenv cargado ni binding de BD/HTTP. Eso prueba
+el camino offline/dependencias; no equivale a ejecutar localmente una instalacion
+Composer --no-dev ni a conformidad nativa. Los dos scripts standalone solo usan
+autoload/configuracion estatica y clases de packages de produccion/App, no
+Tests ni Pest. Composer --no-dev no elimina los scripts versionados bajo tests/Support;
+deben conservarse para la sonda. No ejecutar Pest en la BD de aplicacion EC2.
+
+Regresiones preparadas para Ubuntu: entrada nueva, rechazo de reutilizacion sin
+cambiar hashes/inodes; destinos parciales, descriptor incompleto y verify sin
+entradas; ciclo REAL web -> worker UID distinto -> verify bajo systemd. Windows
+no permite ejecutar esos casos; no se presentan como acreditados. Con el runner
+Ubuntu ya preparado por el workflow, seleccion exacta (no iniciar full manual):
+
+```bash
+php vendor/bin/pest tests/Unit/StoragePreflightTest.php
+php vendor/bin/pest tests/OperationalLinux/WorkerInitializationTest.php --filter='isolated EC2 storage scripts'
+```
+
+La primera seleccion es parte del CI funcional futuro; la segunda ya queda
+incluida en boundary/full existentes. No se crean scopes ni se alteran triggers.
+Este cambio de tests/Support coincide con el filtro push de Linux: el futuro
+push autorizado puede disparar full automaticamente; evitar un full manual
+adicional. No hemos ejecutado CI desde Codex. Para EC2 con Composer --no-dev,
+repetir SOLO el bloque standalone web/worker/verify corregido, con nueva raiz,
+tras autorizacion del responsable; no repetir contencion PG/90/150 sin causa.
+
+## Compatibilidad temporal de la release publica
+
+8d8f31f no incluye el mapa privado 0660/0770 del candidato. documents utiliza
+visibility=private con los valores por defecto Flysystem: archivo 0600 y
+directorio 0700 (con setgid heredado puede verse 2700). local tampoco declara
+visibility/permissions: una escritura nueva puede quedar 0660 por UMask, pero
+sus directorios privados siguen 0700 y no garantizan acceso de worker.
+UMask=0007 y grupo suplementario no agregan permisos que el adaptador retira
+con chmod privado. La descarga de un PDF historico no prueba una carga nueva.
+
+No incorporar el corpus autentico mediante la web antigua ni ejecutar worker
+contra sus documentos nuevos antes de activar el SHA final con configuracion
+acreditada. Mantener acceso de consulta/historicos; evitar modificaciones del
+corpus congelado. Tras activar candidata final, probar upload/lectura nuevos
+como www-data y worker. Si hubo cargas durante esta ventana, inventariar SOLO
+sus rutas e IDs y aprobar reparacion especifica conservando inodes/datos; no
+chmod recursivo ni cambio preventivo de configuracion de current. Locks
+precreados 2770 y nuevos fopen c+b bajo UMask=0007 conservan 0660; no se cambia
+su inode. Toda reparacion/activacion AWS requiere autorizacion independiente.
+
+Validacion local de esta correccion: Windows, ocho pruebas/40 aserciones
+aprobadas. PHPStan nivel 7 de ambas sondas: cero errores; sintaxis PHP/Pint,
+Markdown, enlaces y diff aprobados al cierre. No se ejecuto CI ni una sonda EC2.
+La regresion entre UID distintos y los rechazos nativos preparados siguen
+pendientes de Ubuntu; las pruebas portables no los sustituyen.
