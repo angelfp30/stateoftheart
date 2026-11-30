@@ -164,6 +164,65 @@ final class PdfFixtureFactory
         return self::serialize($objects);
     }
 
+    /** Real compatibility mechanisms, generated without private scientific PDFs. */
+    public static function compatibility(string $kind): string
+    {
+        $content = 'BT /F1 12 Tf 72 720 Td (before and after) Tj ET';
+        $font = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>';
+        $extraResource = '';
+        if ($kind === 'ascii85') {
+            $compressed = gzcompress(str_repeat("\0", 64), 0);
+            if ($compressed === false) {
+                throw new \RuntimeException('Synthetic compression failed.');
+            }
+            $encoded = '';
+            foreach (str_split($compressed, 4) as $part) {
+                $size = strlen($part);
+                $value = unpack('N', str_pad($part, 4, "\0"))[1];
+                if ($size === 4 && $value === 0) {
+                    $encoded .= 'z';
+
+                    continue;
+                }
+                $digits = '';
+                for ($i = 0; $i < 5; $i++) {
+                    $digits = chr($value % 85 + 33).$digits;
+                    $value = intdiv($value, 85);
+                }
+                $encoded .= substr($digits, 0, $size + 1);
+            }
+            $encoded .= '~>';
+            $extra = '<< /Width 8 /Height 8 /Filter [/ASCII85Decode /FlateDecode] /Length '.strlen($encoded)." >>\nstream\n".$encoded."\nendstream";
+            // An auxiliary stream without /Subtype is parsed even with image retention off.
+            // It is not referenced as an image; rendering/text must not require its contents.
+        } else {
+            $destination = match ($kind) {
+                'unicode-pair', 'actual-text' => 'D835DC51',
+                'unicode-unpaired' => 'D835',
+                'replacement' => 'FFFD',
+                default => throw new \InvalidArgumentException('Unknown synthetic compatibility case.'),
+            };
+            $cmap = "/CIDInit /ProcSet findresource begin\n12 dict begin begincmap\n"
+                ."/CIDSystemInfo << /Registry (Synthetic) /Ordering (Unicode) /Supplement 0 >> def\n"
+                ."/CMapName /Synthetic def /CMapType 2 def\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n"
+                ."2 beginbfchar\n<41> <{$destination}>\n<42> <0042>\nendbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop end end";
+            $extra = '<< /Length '.strlen($cmap)." >>\nstream\n".$cmap."\nendstream";
+            $font = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>';
+            $content = 'BT /F1 12 Tf 72 720 Td <4142> Tj ET';
+            if ($kind === 'actual-text') {
+                $font = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>';
+                $content = 'BT /F1 12 Tf 72 720 Td /Span << /ActualText <FEFFD835DC51> >> BDC (x) Tj EMC ET';
+            }
+        }
+
+        return self::serialize([
+            '<< /Type /Catalog /Pages 2 0 R >>',
+            '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+            '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >>'.$extraResource.' >> /Contents 4 0 R >>',
+            '<< /Length '.strlen($content)." >>\nstream\n".$content."\nendstream", $font, $extra,
+        ]);
+    }
+
     public static function padded(int $bytes): string
     {
         $pdf = self::make('text');

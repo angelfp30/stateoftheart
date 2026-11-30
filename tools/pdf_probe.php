@@ -6,12 +6,12 @@ use Illuminate\Contracts\Console\Kernel;
 
 require dirname(__DIR__).'/vendor/autoload.php';
 if (($argv[1] ?? '') === '--worker') {
-    if (count($argv) !== 6) {
+    if (! in_array(count($argv), [6, 7], true)) {
         exit(2);
     }
 
     $started = hrtime(true);
-    $result = (new PdfInspector)->inspect($argv[2], (int) $argv[3], (int) $argv[4], (int) $argv[5]);
+    $result = (new PdfInspector)->inspect($argv[2], (int) $argv[3], (int) $argv[4], (int) $argv[5], budgetSeconds: isset($argv[6]) ? (float) $argv[6] : 14);
     $result['duration_ms'] = round((hrtime(true) - $started) / 1000000, 2);
     $result['peak_memory_bytes'] = memory_get_peak_usage(true);
     echo json_encode($result, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE).PHP_EOL;

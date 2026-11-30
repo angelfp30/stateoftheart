@@ -2,13 +2,15 @@
 
 namespace App\Services\Evidence;
 
-use Smalot\PdfParser\Config;
-use Smalot\PdfParser\Parser;
+use App\Services\Documents\PdfInspector;
+use RuntimeException;
 use Throwable;
 
 final class PdfFragmentComparison
 {
-    /** Literal comparison after whitespace normalization; never semantic verification.
+    public function __construct(private readonly PdfInspector $inspector = new PdfInspector) {}
+
+    /** Literal comparison within unambiguous segments of original physical pages.
      * @return array{status: string, local_pages: list<int>}
      */
     public function compare(string $bytes, string $sha256, string $fragment, ?int $providerPage): array
@@ -18,33 +20,23 @@ final class PdfFragmentComparison
             || ! hash_equals($sha256, hash('sha256', $bytes))) {
             return ['status' => 'original_mismatch', 'local_pages' => []];
         }
+        $path = null;
         try {
-            $settings = new Config;
-            $settings->setDecodeMemoryLimit((int) config('documents.probe.max_decoded_stream_bytes'));
-            $settings->setMaxNestingDepth((int) config('documents.probe.max_nesting_depth'));
-            $settings->setRetainImageContent(false);
-            $parser = new Parser([], $settings);
-            $warnings = false;
-            set_error_handler(static function () use (&$warnings): bool {
-                $warnings = true;
-
-                return true;
-            });
-            try {
-                $pages = $parser->parseContent($bytes)->getPages();
-                $needle = $this->normalize($fragment);
-                $matches = [];
-                foreach ($pages as $index => $page) {
-                    if ($needle !== '' && str_contains($this->normalize($page->getText()), $needle)) {
-                        $matches[] = $index + 1;
-                    }
-                }
-                if ($warnings) {
-                    return $failure;
-                }
-            } finally {
-                restore_error_handler();
+            $needle = $this->normalize($fragment);
+            if ($needle === null || str_contains($fragment, "\xef\xbf\xbd")) {
+                return $failure;
             }
+            $path = tempnam(sys_get_temp_dir(), 'sota-evidence-');
+            if ($path === false || ! chmod($path, 0600) || file_put_contents($path, $bytes) !== strlen($bytes)) {
+                throw new RuntimeException('Local comparison unavailable.');
+            }
+            $result = $this->inspector->inspect($path, (int) config('documents.max_file_size_kb') * 1024,
+                (int) config('documents.probe.max_decoded_stream_bytes'), (int) config('documents.probe.max_nesting_depth'),
+                withText: true, budgetSeconds: max(0, (float) config('documents.probe.timeout_seconds') - 1));
+            if ($result['structure'] !== 'valid_by_local_parser' || $result['text_diagnostic'] === 'error') {
+                return $failure;
+            }
+            $matches = self::matches($result['_pages'], $needle);
 
             return ['status' => $matches === [] ? 'fragment_not_located'
                 : ($providerPage === null ? 'located_page_unavailable'
@@ -52,11 +44,40 @@ final class PdfFragmentComparison
                 'local_pages' => $matches];
         } catch (Throwable) {
             return $failure;
+        } finally {
+            if (is_string($path)) {
+                @unlink($path);
+            }
         }
     }
 
-    private function normalize(string $text): string
+    /** Replacement characters are barriers, never deleted or joined across.
+     * @param  list<string>  $pages
+     * @return list<int>
+     */
+    public static function matches(array $pages, string $needle): array
     {
-        return trim(preg_replace('/[\s\p{Z}\x{FEFF}]+/u', ' ', $text) ?? '');
+        if ($needle === '' || str_contains($needle, "\xef\xbf\xbd") || preg_replace('/./us', '', $needle) === null) {
+            return [];
+        }
+        $matches = [];
+        foreach ($pages as $index => $page) {
+            foreach (explode("\xef\xbf\xbd", $page) as $segment) {
+                $normalized = preg_replace('/[\s\p{Z}\x{FEFF}]+/u', ' ', $segment);
+                if ($normalized !== null && str_contains(trim($normalized), $needle)) {
+                    $matches[] = $index + 1;
+                    break;
+                }
+            }
+        }
+
+        return $matches;
+    }
+
+    private function normalize(string $text): ?string
+    {
+        $normalized = preg_replace('/[\s\p{Z}\x{FEFF}]+/u', ' ', $text);
+
+        return $normalized === null ? null : trim($normalized);
     }
 }

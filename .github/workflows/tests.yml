@@ -56,6 +56,17 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Install bounded local PDF fallback
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y poppler-utils
+          /usr/bin/pdfinfo -v
+          /usr/bin/pdftotext -v
+          test -x /usr/bin/timeout
+          test -x /usr/bin/setpriv
+          test -x /usr/bin/prlimit
+
       - name: Setup Application
         run: |
           cp tests/testing.env.example .env.testing

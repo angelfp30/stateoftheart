@@ -33,7 +33,7 @@ class PdfProbe
             // Arguments are passed as an array; filenames are never shell commands.
             $process = new Process([$binary, '-d', 'memory_limit='.$memory.'M',
                 '-d', 'display_errors=stderr', '-d', 'log_errors=0', base_path('tools/pdf_probe.php'), '--worker',
-                $path, (string) $maxBytes, (string) $decode, (string) $depth], base_path(), null, null, $timeout);
+                $path, (string) $maxBytes, (string) $decode, (string) $depth, (string) max(0, $timeout - 1)], base_path(), null, null, $timeout);
             $process->run();
             if (! $process->isSuccessful()
                 && preg_match('/Allowed memory size of \d+ bytes exhausted/', $process->getErrorOutput()) === 1) {
