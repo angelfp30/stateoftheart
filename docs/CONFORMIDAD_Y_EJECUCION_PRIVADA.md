@@ -1,5 +1,9 @@
 # Boundary, capacidad y ejecución privada supervisada
 
+> Prioridad posterior: primer corpus autentico; ampliacion de capacidad y R0+3150
+> pospuestos. Consultar [estado vigente](PRIMER_CORPUS_PRIVADO.md). Los valores
+> ampliados de este documento quedan como analisis historico, sin autorizacion.
+
 Actualizado: 29 de noviembre de 2026. Análisis y corrección de fixtures;
 no habilita transporte, permisos reales ni despliegues.
 

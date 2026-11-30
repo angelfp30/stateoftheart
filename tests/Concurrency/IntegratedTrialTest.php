@@ -23,6 +23,8 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Queue\MaxAttemptsExceededException;
+use Illuminate\Queue\WorkerOptions;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -345,3 +347,76 @@ test('local input cap stops before HTTP and schema retains historical null and r
         expect(RunStage::where('run_id', $run->id)->orderBy('position')->firstOrFail()->state)->toBe('uncertain');
     });
 });
+
+test('native queue exhaustion preserves sending generation and recovery fences with or without a receipt', function (bool $receipt) {
+    [$run, $authorization] = integratedInput();
+    app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($run, $receipt) {
+        integratedPrepare($run);
+        integratedDue($run);
+        $processing = RunScientificProcessing::findOrFail($run->id);
+        $generation = $processing->generation;
+        $stage = RunStage::where('run_id', $run->id)->orderBy('position')->firstOrFail();
+        $blocked = false;
+        $transports = 0;
+        $path = 'private/scientific-receipts/'.$run->id.'/'.$processing->fingerprint.'/'.$stage->id.'.enc';
+        DB::connection()->beforeStartingTransaction(function () use (&$blocked, $receipt, $path): void {
+            if ($blocked && (! $receipt || Storage::disk('local')->exists($path))) {
+                throw new RuntimeException('synthetic loss before outcome transaction');
+            }
+        });
+        ScientificFixtures::fake($run->fresh(), function () use (&$blocked, &$transports, $receipt) {
+            $transports++;
+            $blocked = true;
+            if (! $receipt) {
+                throw new ConnectionException('synthetic missing response');
+            }
+
+            return null;
+        }, true);
+        $queue = app('queue')->connection('scientific_trial');
+        $queueName = 'scientific-trial-'.$run->id;
+        $queue->push((new AdvanceScientificProcessing($run->id, $generation))->delay(null), '', $queueName);
+        $first = $queue->pop($queueName);
+        expect($first->attempts())->toBe(1);
+        Bus::swap(Bus::getFacadeRoot()->dispatcher);
+        expect(fn () => $first->fire())->toThrow(RuntimeException::class, 'synthetic loss before outcome transaction');
+        $blocked = false;
+        expect($stage->fresh()->state)->toBe('sending');
+        expect($processing->fresh()->generation)->toBe($generation)
+            ->and($processing->fresh()->requests_reserved)->toBe(1);
+        expect(app(ScientificReceipt::class)->read($processing->fresh(), $stage->fresh()) !== null)->toBe($receipt);
+        // Portable queue/recovery regression only: accelerated fixture time is not Linux timing evidence.
+        $clock = app(FileSearchDocumentClock::class);
+        $clock->elapsed += 211;
+        $clock->now();
+        $second = $queue->pop($queueName);
+        expect($second->getJobId())->toBe($first->getJobId())->and($second->attempts())->toBe(2);
+        expect(fn () => app('queue.worker')->process('scientific_trial', $second,
+            new WorkerOptions(maxTries: 1, timeout: 150)))
+            ->toThrow(MaxAttemptsExceededException::class);
+        expect($stage->fresh()->state)->toBe('sending')
+            ->and($processing->fresh()->generation)->toBe($generation);
+        expect($transports)->toBe(1);
+        $recovered = app(ScientificProcessing::class)->recover(1);
+        expect($recovered)->toBe($receipt ? 1 : 0);
+        expect($stage->fresh()->state)->toBe($receipt ? 'response_recorded' : 'uncertain');
+        expect($processing->fresh()->generation)->toBe($generation + ($receipt ? 1 : 0))
+            ->and($processing->fresh()->requests_reserved)->toBe(1)
+            ->and($processing->fresh()->lease_token)->toBeNull();
+        (new AdvanceScientificProcessing($run->id, $generation))->handle(app(ScientificProcessing::class));
+        expect($stage->fresh()->state)->toBe($receipt ? 'response_recorded' : 'uncertain');
+        if ($receipt) {
+            (new AdvanceScientificProcessing($run->id, $processing->fresh()->generation))->handle(app(ScientificProcessing::class));
+            expect($stage->fresh()->state)->toBe('completed');
+        } else {
+            expect(app(ScientificProcessing::class)->recover(1))->toBe(0);
+            expect($stage->fresh()->error_code)->toBe('transport_outcome_unknown');
+            expect($processing->fresh()->status)->toBe('interrupted')
+                ->and($processing->fresh()->next_action_at)->toBeNull()
+                ->and($processing->fresh()->generation)->toBe($generation);
+            expect(DB::table('jobs')->where('queue', $queueName)->count())->toBe(0);
+        }
+        expect($transports)->toBe(1)->and($processing->fresh()->requests_reserved)->toBe(1);
+        expect(array_filter(app(FileSearchTrial::class)->evidence($run->id)['used'], 'is_array'))->toHaveCount(1);
+    });
+})->with([false, true]);

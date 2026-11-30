@@ -1,87 +1,90 @@
 # Estado operativo de Stateoftheart
 
 Actualizado: 29 de noviembre de 2026.
-[Estado anterior](ESTADO_ANTES_INICIALIZACION_2026_11_29.md).
-[Histórico de inicialización y Flysystem](INICIALIZACION_LINUX_2026_11_29.md).
+[Historico anterior](CONFORMIDAD_Y_EJECUCION_PRIVADA.md).
+[Detalle vigente: primer corpus privado](PRIMER_CORPUS_PRIVADO.md).
 
-## Base y evidencia vigente
+## Prioridad y ramas
 
-- Worktree original: fix/linux-boundary-conformance; base cc25a92823081598aa9dd45ba0fe9916e6d57d81.
+- Prioridad: primer corpus autentico completo, verificable y evaluable.
+  Los 25 corpus de siete PDF siguen planificados; completar los 25 antes de
+  entrega ya no es requisito. Ampliacion de capacidad y R0+3150 pospuestos.
+- Rama original fix/linux-boundary-conformance, base de esta correccion
+  b01b8f12fbc510c1880eb05e27e18aae283d779d. Commit local autorizado; sin push.
   Main intacta en 15d2b39615b660048e121b6503417f216df9e892.
-  Corrección focalizada y commit local autorizados; sin push/PR/integración.
-- Rama experimental conservada, sin modificar, integrar ni publicar:
-  feat/supervised-trial-tools en 8b28b4c759c3492fec3425b14df9c07bff64c661,
-  en worktree separado. Herramientas con transporte cerrado.
-- Incrementos 811b0d4/fa2d952 funcionalmente aprobados. Integración científica
-  HTTP fake vigente; no se repite ni cambia P1-P6/prompts/modelo/contratos.
-- Diagnostic acreditado: 2 pruebas/31 aserciones. Inicialización segura,
-  capacidades, identidades y código protegido conservados.
-- Boundary 46323723630/1: SHA/checkout cc25a928 cotejados en artefactos,
-  Ubuntu 24.04.5/systemd 255.4. Resultado 11 aprobadas, 1 fallo, 3 pendientes,
-  374 aserciones. Jobs documental/científico aprobados: 133/137 aserciones;
-  interoperabilidad privada aprobada: 65 aserciones.
-- Fallo del negativo mutable-code: la selección de código ficticio desplazaba
-  storage_path; snapshot rechazaba locks inexistentes antes del guard.
-  No es evidencia suficiente del rechazo productivo específico.
-- Blocked recibido del responsable: 3 aprobadas/90 aserciones/272.46 s sobre
-  cc25a928. Scientific sigue en ejecución; resultado todavía pendiente.
-  No se declara conformidad Linux ni EC2.
+- Experimental feat/supervised-trial-tools intacta en
+  8b28b4c759c3492fec3425b14df9c07bff64c661, worktree separado, sin integracion.
+- P1-P6, prompts, modelos, schemas, validadores, presupuestos y tiempos intactos.
+  Los expertos reciben productos externos; no necesitan acceso web/cuentas.
 
-## Corrección y siguiente acreditación
+## Evidencia Ubuntu cotejada
 
-- Fixture ancla storage real antes de cambiar base_path y fija explícitamente
-  permisos de centinelas sintéticos. Guard productivo intacto; sigue exigiéndose
-  worker_boundary_mutable_code, escritura efectiva y cero reservas/HTTP.
-- fixture_error posterior a boot incluye excepción sanitizada; exportación
-  preserva fixture_failures con su tipo y sondas, incluso ante fallo temprano.
-- Windows: 2 pruebas nuevas/13 aserciones; Pint y sintaxis PHP aprobados.
-  No acreditan systemd/cgroups ni permisos POSIX nativos.
-- Próximo scope: boundary en Ubuntu 24.04. No repetir diagnostic ni blocked;
-  conservar y revisar el scientific de cc25a928 ya en curso.
-- Se conserva --bail: una excepción de construcción/limpieza aún no garantiza
-  aislamiento suficiente para seguir reconstruyendo la BD de la misma ejecución.
-- Full/CI funcional automáticos para main/PR intactos. No full manual ahora.
-- [Diagnóstico, pruebas, capacidad y propuesta privada](CONFORMIDAD_Y_EJECUCION_PRIVADA.md).
+- ZIP blocked: environment/observations/junit, SHA/workflow_sha/checkout
+  cc25a92823081598aa9dd45ba0fe9916e6d57d81, run 46329492066/1,
+  3 aprobadas/90 aserciones. failure-db-lock, query-db-lock y descendientes:
+  cero supervivientes, backend ausente antes de liberar bloqueo artificial,
+  sin intervencion de limpieza del observador. No equivale a cancelar Gemini.
+- ZIP scientific: mismo SHA, run 46330498286/1, 4 aprobadas/1 fallo,
+  97 aserciones. SQL y descendientes cientificos, recibo durable y deadline
+  persistido aprobados. Sin recibo, expectativa 2 > 2 incorrecta detuvo el caso.
+- Boundary previo 46323723630/1 sobre cc25a928: 11 aprobadas/1 fallo/3 pendientes,
+  374 aserciones. Jobs inocuos doc/ciencia y discos privados acreditados;
+  correccion de fixture mutable-code en b01b8f1 pendiente de boundary por operador.
+- Ubuntu 24.04.5/systemd 255.4, PHP 8.3.37, HTTP fake. Linux false:
+  ninguna de estas evidencias aprueba transporte ni conformidad EC2 completa.
 
-## Prioridad académica y capacidad
+## Correccion cientifica focalizada
 
-- Los expertos evaluarán productos externos; no necesitan acceso web ni cuentas.
-  Se propone una release CLI privada manteniendo current/Nginx en 8d8f31f.
-  La propuesta no autoriza instalación, habilitación ni permisos reales.
-- Capacidad integrada compartida 126/15000 s: política interna por proyecto,
-  no cuota de Google. Reservas inciertas no caducan por esperar; no reiniciar
-  historial ni fragmentar proyectos para evitar límites.
-- Mantener 86/19/40 individual y elevar solo capacidad compartida requiere
-  desacoplar la igualdad estricta en contrato firmado y validador experimental.
-  No basta config: modificación posterior sujeta a revisión, sin cambios aquí.
-- Propuesta condicionada: capacidad R0 + 3150 como envolvente de los 25 corpus,
-  previa revisión de cuotas/costes; no es medición ni mínimo obligatorio.
-  Pacing 20 s, una solicitud/un run, presupuestos individuales y limpieza intactos.
-- Ingesta CLI general y exportador dedicado no existen: elegir preparación con
-  interfaz del operador/traslado coherente o procedimientos finitos que reutilicen
-  servicios. Sin nuevo coordinador ni implementación en este incremento.
-- Documental 90/105/120 y aserción 95; ciencia HTTP 10/120, job 150, lease 180,
-  retry_after 210 y total 3600 intactos. No cambiar retry_after global.
-- Muerte local no acredita cancelación remota. Incertidumbre impide reenvíos
-  indebidos y avanzar a otro corpus; limpieza y cortes A/B siguen exigibles.
+- Produccion no cambia. Redelivery attempts=2 con tries=1 falla antes de handle;
+  no incrementa generacion ni marca uncertain por si solo.
+- Generacion inicial 2 permanece durante sending, terminacion y redelivery.
+  Recover sin recibo: uncertain/interrupted, lease retirado, sin siguiente
+  accion; generacion permanece 2. Un job g=2 tampoco puede reclamar uncertain.
+- Recover con recibo elegible: response_recorded, generacion 3 para publicar
+  sin HTTP. Se conserva solicitud reservada unica y consumo unico del diario.
+- Native test captura cada fase, exige MaxAttempts, backend ausente, estados y
+  generaciones exactos, job anterior sin transporte y recuperacion sin reenvio.
+- Regresion local focalizada con DatabaseJob/Worker reales y HTTP fake;
+  reloj de fixture acelerado. Ambos datasets aprobados en ejecuciones focalizadas;
+  ultimo caso con recibo: 1 prueba/26 aserciones. No acredita 210 s Linux.
+- Proximo CI sobre nuevo SHA: scientific; conservar boundary del responsable.
+  Blocked y boundary no son afectados por estos cambios de pruebas. No repetir
+  blocked/diagnostic/full. Scientific existente incluye cinco casos; no se
+  modifica workflow ni se crean scopes. Automatismos main/PR intactos.
 
-## EC2 y habilitación pendientes
+## Ejecucion privada y propuestas pendientes
 
-- Ubuntu 24.04.5, systemd 255.4, PostgreSQL 18.7, PHP 8.3.6, PCNTL/POSIX,
-  cgroup v2/ext4 y recursos inspeccionados por el responsable; Codex no accede a AWS.
-- deploy 1001, worker 999 y runtime 988 existentes; www-data sin grupo runtime.
-  No se han instalado unidades ni aplicado permisos/FPM a la release activa.
-- Append/lectura/fsync y rechazo de truncado del diario sintético bajo worker
-  acreditados por el responsable. Falta preflight completo de instalación.
-- Release pública 8d8f31f y once migraciones; workers reales inactivos.
-  Respaldo cifrado con checksum y restauración de BD aislada aprobados;
-  actualización previa al despliegue y custodia externa pendientes.
-- Propuesta privada: mismo PostgreSQL con BD/rol y runtime separados, código
-  inmutable fuera de Nginx, drop-ins protegidos a SHA privado, servicios existentes.
-  No necesita FPM/frontend/HTTPS nuevos para el recorrido CLI; insumos, productos,
-  autoridad, APP_KEY, permisos y respaldo siguen requiriendo preparación.
-- Linux false, pin vacío y allow_real=false. Habilitación solo tras evidencia
-  exigible y aprobación. OIDC/SSM y despliegue automático siguen pospuestos.
-- [Frontera e instalación](FRONTERA_EXTERNA_LINUX.md).
-  [Contrato integrado](ENSAYO_CIENTIFICO_GEMINI_2.md).
-- Sin Gemini, permisos reales, tráfico, cambios AWS ni migraciones fuera de testing.
+- Release CLI privada aprobada conceptualmente: sin cambiar current publico
+  8d8f31f. Mismo PostgreSQL, BD stateoftheart_experiment y rol acotado propios,
+  storage/configuracion/caches privados y persistentes, unidades existentes.
+- Drop-ins deben resetear WorkingDirectory/ExecStart/ReadWritePaths y entorno
+  a SHA/rutas privadas; no dejar storage publico escribible. Autoridad conserva
+  ROOT fijo /etc/stateoftheart/file-search-trial. Colas por run en BD aislada;
+  locks bajo el runtime privado, una unica fuente activa por proyecto proveedor.
+- No necesita actualizar frontend, Nginx, FPM, HTTPS, SMTP o cuentas de expertos
+  para CLI. No tocar membresias/grupos del FPM publico por esta modalidad.
+- Propuestas, NO implementadas: importador pequeno de siete PDF con servicios
+  UploadDocument/PdfProbe/Gate/reglas normales y metadatos manuales; exportador
+  pequeno con lectores existentes, DOCX/HTML/JSON, analisis, brechas/trazabilidad,
+  PDF verificados, identidad corpus y custodia separada de evidencia privada.
+- Especificacion de comandos, archivos futuros y preflight en
+  [PRIMER_CORPUS_PRIVADO](PRIMER_CORPUS_PRIVADO.md). No nueva UI/API/coordinador.
+
+## Bloqueos reales hasta el primer ensayo
+
+- Recibir boundary y redelivery scientific satisfactorios. Integracion y
+  publicacion de herramientas solo con autorizacion posterior.
+- Instalacion/preflight privado EC2, rol/BD y migraciones privadas autorizadas;
+  confirmar aislamiento real respecto de web, permisos/capacidades, cgroup y PG.
+- EC2 ya inspeccionado por responsable: Ubuntu 24.04.5, PG18.7, PHP8.3.6,
+  systemd255.4/cgroupv2/ext4, identidades existentes. Append/lectura/fsync y
+  rechazo de truncado sinteticos acreditados; no repetir sin cambio de instalacion.
+- Respaldo anterior con checksum/restauracion aislada aprobados; respaldo
+  actualizado y custodia externa pendientes. Elegir/probar descarga privada.
+- Aprobar ingesta/exportacion, preparar siete originales y metadatos; conocer
+  tamanos para politica documental (no ampliar 1 MiB preventivamente), cuotas y coste.
+- Capacidad 126/15000 y presupuestos actuales intactos; incertidumbre bloquea
+  nuevos corpus/reenvios. Mantener un unico run y diario/permiso individuales.
+- Pin vacio, LINUX_OPERATIONALLY_APPROVED=false y allow_real=false conservados.
+  Habilitacion posterior a evidencia/aprobacion, luego permiso individual.
+- Sin CI, AWS, migraciones reales, permisos ni Gemini desde Codex.
