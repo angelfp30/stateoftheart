@@ -192,6 +192,7 @@ final class LinuxFileSearchProcess
             }
         }
         $record = ['scenario' => 'worker-diagnostics', 'events' => $names, 'exceptions' => $exceptions,
+            'fixture_failures' => array_values(array_filter($events, fn ($row) => $row['event'] === 'fixture_error')),
             'startup_failures' => array_values(array_filter($events, fn ($row) => $row['event'] === 'fixture_error' && isset($row['exception']))),
             'unit_result' => $unit, 'unit_name' => isset($this->unit) ? $this->unit : null,
             'http_seen' => in_array('http', $names, true),

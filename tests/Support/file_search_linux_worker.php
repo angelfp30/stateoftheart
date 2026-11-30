@@ -361,7 +361,7 @@ try {
             if ($mode === 'mutable-code') {
                 // Data-only writable root: no executable is loaded from it.
                 // Exercise the actual production guard, not a test replacement.
-                app()->setBasePath($fixture['mutable_code_root']);
+                linuxUseMutableCodeRoot(app(), $fixture['mutable_code_root']);
             }
 
             return Artisan::call('queue:work', $arguments);
@@ -374,7 +374,8 @@ try {
         LinuxWorkerDiagnostics::publish($exception, $marker, ['phase' => $startupPhase], startup: true);
         exit(1);
     }
-    $emit('fixture_error', ['code_paths' => $codePaths(), 'uid' => posix_geteuid(),
+    $emit('fixture_error', ['exception' => LinuxWorkerDiagnostics::exception($exception),
+        'code_paths' => $codePaths(), 'uid' => posix_geteuid(),
         'gid' => posix_getegid(), 'groups' => posix_getgroups(), 'type' => $exception instanceof FileSearchCoordinationException ? $exception->reason
         : (str_starts_with($exception->getMessage(), 'worker_boundary_') ? $exception->getMessage() : get_class($exception))]);
     exit(1);

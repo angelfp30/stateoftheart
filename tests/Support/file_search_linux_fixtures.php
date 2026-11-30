@@ -11,6 +11,7 @@ use App\Services\FileSearch\FileSearchTrialAuthorization;
 use App\Services\FileSearch\FileSearchTrialWorker;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Foundation\Application;
 use Illuminate\Http\Client\Events\RequestSending;
 use Illuminate\Http\Client\Events\ResponseReceived;
 use Illuminate\Support\Facades\Date;
@@ -24,6 +25,13 @@ use Tests\Support\FileSearchQueueSimulationClock;
 use Tests\Support\FileSearchSignedFixture;
 use Tests\Support\FileSearchTrialFakeProvider;
 use Tests\Support\InventorySimulationClock;
+
+/** Select data-only code for the negative guard test, keeping the real runtime. */
+function linuxUseMutableCodeRoot(Application $app, string $root): void
+{
+    $app->useStoragePath($app->storagePath());
+    $app->setBasePath($root);
+}
 
 function linuxConfigureFixture(): void
 {

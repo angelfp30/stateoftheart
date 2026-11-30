@@ -203,8 +203,13 @@ test('initialization rejects effectively writable code using the production guar
     [, , $prefix, $descriptor] = linuxTrial();
     $root = privateRuntimeRoot();
     file_put_contents($root.'/artisan', 'data-only writable sentinel');
+    if (! chmod($root.'/artisan', 0660)) {
+        throw new RuntimeException('Cannot prepare writable code sentinel.');
+    }
     foreach (['app', 'bootstrap', 'config', 'vendor', 'ops'] as $path) {
-        mkdir($root.'/'.$path, 0770);
+        if (! mkdir($root.'/'.$path, 0770) || ! chmod($root.'/'.$path, 02770)) {
+            throw new RuntimeException('Cannot prepare writable code directory.');
+        }
     }
     $fixture = json_decode(file_get_contents($descriptor), true, 32, JSON_THROW_ON_ERROR);
     $fixture['mutable_code_root'] = $root;

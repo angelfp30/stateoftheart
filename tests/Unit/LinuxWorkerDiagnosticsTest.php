@@ -1,6 +1,7 @@
 <?php
 
 use App\Services\FileSearch\FileSearchCoordinationException;
+use Illuminate\Foundation\Application;
 use Symfony\Component\Process\Process;
 use Tests\Support\LinuxFileSearchProcess;
 use Tests\Support\LinuxWorkerDiagnostics;
@@ -119,3 +120,52 @@ test('preboot guard failure survives marker or export errors in the actual worke
         rmdir($root);
     }
 })->with(['none', 'marker', 'secondary']);
+
+test('mutable code fixture retains real runtime lock roots before the production guard', function () {
+    require_once __DIR__.'/../Support/file_search_linux_fixtures.php';
+    $root = sys_get_temp_dir().'/sota-code-root-'.bin2hex(random_bytes(12));
+    mkdir($root, 0700);
+    mkdir($root.'/original', 0700);
+    mkdir($root.'/mutable', 0700);
+    $app = new Application($root.'/original');
+    $storage = $app->storagePath();
+    $locks = $app->storagePath('framework/testing/document-locks');
+    try {
+        linuxUseMutableCodeRoot($app, $root.'/mutable');
+        expect($app->basePath())->toBe($root.'/mutable');
+        expect($app->storagePath())->toBe($storage);
+        expect($app->make('path.storage'))->toBe($storage);
+        expect($app->storagePath('framework/testing/document-locks'))->toBe($locks);
+        expect($app->basePath('artisan'))->toBe($app->joinPaths($root.'/mutable', 'artisan'));
+    } finally {
+        rmdir($root.'/original');
+        rmdir($root.'/mutable');
+        rmdir($root);
+    }
+});
+
+test('postboot fixture rejection survives an early observer failure with its specific type and origin', function () {
+    $marker = tempnam(sys_get_temp_dir(), 'sota-guard-');
+    $exception = LinuxWorkerDiagnostics::exception(new RuntimeException('synthetic-private-details'));
+    $error = ['event' => 'fixture_error', 'type' => 'worker_boundary_mutable_code',
+        'exception' => $exception, 'code_paths' => [], 'uid' => 1002, 'gid' => 1001];
+    try {
+        file_put_contents($marker, json_encode($error, JSON_THROW_ON_ERROR)."\n");
+        $observer = (new ReflectionClass(LinuxFileSearchProcess::class))->newInstanceWithoutConstructor();
+        (new ReflectionProperty($observer, 'marker'))->setValue($observer, $marker);
+        $observer->evidencePath = $marker.'.evidence';
+        expect(fn () => $observer->awaitEvent('options'))
+            ->toThrow(RuntimeException::class, 'Terminal fixture error awaiting options');
+        $saved = json_decode(trim(file_get_contents($marker.'.evidence')), true, 32, JSON_THROW_ON_ERROR);
+        expect($saved['fixture_failures'])->toBe([$error]);
+        expect($saved['fixture_failures'][0]['exception']['class'])->toBe(RuntimeException::class);
+        expect($saved['fixture_failures'][0]['exception']['file'])->toBe('tests/Unit/LinuxWorkerDiagnosticsTest.php');
+        expect(json_encode($saved))->not->toContain('synthetic-private-details');
+        expect($saved['http_seen'])->toBeFalse()->and($saved['processed_seen'])->toBeFalse();
+    } finally {
+        unlink($marker);
+        if (is_file($marker.'.evidence')) {
+            unlink($marker.'.evidence');
+        }
+    }
+});

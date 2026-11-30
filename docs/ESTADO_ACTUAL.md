@@ -2,71 +2,86 @@
 
 Actualizado: 29 de noviembre de 2026.
 [Estado anterior](ESTADO_ANTES_INICIALIZACION_2026_11_29.md).
+[Histórico de inicialización y Flysystem](INICIALIZACION_LINUX_2026_11_29.md).
 
 ## Base y evidencia vigente
 
-- Rama fix/linux-boundary-conformance; base del incremento:
-  412034b54b6e7e3af861fd6f015d8ab221c57623.
-  main intacta en 15d2b39615b660048e121b6503417f216df9e892.
-  Correccion Flysystem y commit local autorizados; sin push/PR/integracion.
-- Incrementos 811b0d4/fa2d952 funcionalmente aprobados. Integracion completa
-  cientifica HTTP fake vigente: no se repite ni cambia P1-P6/prompts/modelo.
-- Diagnostic aprobado: 2 pruebas/31 aserciones. Inicializacion segura,
-  capacidades, identidades, codigo protegido y diagnostico preboot conservados.
-- Boundary 46317628873/1: SHA 412034b cotejado en artefactos. Resultado recibido
-  10 aprobadas, 1 error, 4 pendientes, 308 aserciones. No es conformidad completa.
-- Jobs documental y cientifico aprobados: 133 y 137 aserciones; ambos completan
-  boot/options/processing/http/processed/exit. No repetir sus diagnosticos.
-- Nuevo fallo en sonda cross-UID: put sobre web/probe ajeno modifica contenido
-  antes de fallar el chmod privado. Escritura de contenido no concede atributos.
-- [Evidencia, auditoria de recursos y correccion](INICIALIZACION_LINUX_2026_11_29.md).
+- Worktree original: fix/linux-boundary-conformance; base cc25a92823081598aa9dd45ba0fe9916e6d57d81.
+  Main intacta en 15d2b39615b660048e121b6503417f216df9e892.
+  Corrección focalizada y commit local autorizados; sin push/PR/integración.
+- Rama experimental conservada, sin modificar, integrar ni publicar:
+  feat/supervised-trial-tools en 8b28b4c759c3492fec3425b14df9c07bff64c661,
+  en worktree separado. Herramientas con transporte cerrado.
+- Incrementos 811b0d4/fa2d952 funcionalmente aprobados. Integración científica
+  HTTP fake vigente; no se repite ni cambia P1-P6/prompts/modelo/contratos.
+- Diagnostic acreditado: 2 pruebas/31 aserciones. Inicialización segura,
+  capacidades, identidades y código protegido conservados.
+- Boundary 46323723630/1: SHA/checkout cc25a928 cotejados en artefactos,
+  Ubuntu 24.04.5/systemd 255.4. Resultado 11 aprobadas, 1 fallo, 3 pendientes,
+  374 aserciones. Jobs documental/científico aprobados: 133/137 aserciones;
+  interoperabilidad privada aprobada: 65 aserciones.
+- Fallo del negativo mutable-code: la selección de código ficticio desplazaba
+  storage_path; snapshot rechazaba locks inexistentes antes del guard.
+  No es evidencia suficiente del rechazo productivo específico.
+- Blocked recibido del responsable: 3 aprobadas/90 aserciones/272.46 s sobre
+  cc25a928. Scientific sigue en ejecución; resultado todavía pendiente.
+  No se declara conformidad Linux ni EC2.
 
-## Correccion Flysystem para revision
+## Corrección y siguiente acreditación
 
-- Se conserva visibility=private y 0660/0770, UID dedicado, grupo runtime,
-  capacidades vacias, cgroups y autoridad/diario protegidos.
-- Defecto productivo localizado: repetir makeDirectory sobre carpetas de otro
-  UID y regenerar manifest.enc mediante put/chmod ajeno.
-- PrivateRuntimeDirectory reutiliza carpetas privadas locales sin chmod ajeno;
-  no repara historicos. Aplicado a locks de productos, recibos y cortes.
-- Productos: publicar manifest.pending de la nueva generacion mediante rename
-  bajo el mismo lock. No reemplazar locks, diarios, recibos o cortes inmutables.
-- Sonda nativa conserva rechazo explicito y contenido parcialmente modificado,
-  escritura propia/lectura cruzada, publicacion exclusiva, lock estable y
-  publicacion atomica de manifest por ambos UIDs. No acepta put parcial como exito.
-- Windows: directorios/publicacion 4/19, productos 1/11, recibos fsync 2/20,
-  cortes A/B 1/26 y DOCX nuevo 1/2: 9 pruebas/78 aserciones aprobadas.
-  Comprobaciones estaticas documentadas en el cierre.
-  Windows y fallos inyectados no acreditan el resultado nativo pendiente.
+- Fixture ancla storage real antes de cambiar base_path y fija explícitamente
+  permisos de centinelas sintéticos. Guard productivo intacto; sigue exigiéndose
+  worker_boundary_mutable_code, escritura efectiva y cero reservas/HTTP.
+- fixture_error posterior a boot incluye excepción sanitizada; exportación
+  preserva fixture_failures con su tipo y sondas, incluso ante fallo temprano.
+- Windows: 2 pruebas nuevas/13 aserciones; Pint y sintaxis PHP aprobados.
+  No acreditan systemd/cgroups ni permisos POSIX nativos.
+- Próximo scope: boundary en Ubuntu 24.04. No repetir diagnostic ni blocked;
+  conservar y revisar el scientific de cc25a928 ya en curso.
+- Se conserva --bail: una excepción de construcción/limpieza aún no garantiza
+  aislamiento suficiente para seguir reconstruyendo la BD de la misma ejecución.
+- Full/CI funcional automáticos para main/PR intactos. No full manual ahora.
+- [Diagnóstico, pruebas, capacidad y propuesta privada](CONFORMIDAD_Y_EJECUCION_PRIVADA.md).
 
-## Siguiente ejecucion y ruta experimental
+## Prioridad académica y capacidad
 
-- Publicacion separada por el responsable; siguiente scope boundary.
-  Recuperar environment.json/observations.jsonl/junit.xml y cotejar checkout SHA.
-- Despues de boundary satisfactorio, blocked y scientific en paralelo: dos
-  dispatch, mismo SHA, runners y BD testing independientes. Aprobado; no se
-  modifica el workflow ni se solapan suites sobre la misma BD.
-- Full/CI funcional automaticos en main/PR conservados. No full manual ahora.
-- Pendientes los tres bloqueos originales, muerte cgroup/backend, redelivery,
-  exclusion/generaciones, recuperacion con/sin recibo y deadline cientifica.
-- Documental 90/105/120 y asercion 95; ciencia HTTP 10/120, job 150, lease 180,
-  retry_after 210 y total 3600 intactos. Global sin cambios. Muerte local no
-  acredita cancelacion remota; incierto no se reenvia ni autoriza otro corpus.
-- Modalidad supervisada aprobada conceptualmente. La
-  [ruta propuesta](RUTA_EXPERIMENTAL_SUPERVISADA.md) conserva historial;
-  la secuencia paralela anterior sustituye su orden secuencial de scopes.
-- Diseno de pin/opt-in/configuracion y firma/procedimiento se entrega separado
-  del commit Flysystem, sin implementarlo. Linux false, pin vacio y real cerrado.
+- Los expertos evaluarán productos externos; no necesitan acceso web ni cuentas.
+  Se propone una release CLI privada manteniendo current/Nginx en 8d8f31f.
+  La propuesta no autoriza instalación, habilitación ni permisos reales.
+- Capacidad integrada compartida 126/15000 s: política interna por proyecto,
+  no cuota de Google. Reservas inciertas no caducan por esperar; no reiniciar
+  historial ni fragmentar proyectos para evitar límites.
+- Mantener 86/19/40 individual y elevar solo capacidad compartida requiere
+  desacoplar la igualdad estricta en contrato firmado y validador experimental.
+  No basta config: modificación posterior sujeta a revisión, sin cambios aquí.
+- Propuesta condicionada: capacidad R0 + 3150 como envolvente de los 25 corpus,
+  previa revisión de cuotas/costes; no es medición ni mínimo obligatorio.
+  Pacing 20 s, una solicitud/un run, presupuestos individuales y limpieza intactos.
+- Ingesta CLI general y exportador dedicado no existen: elegir preparación con
+  interfaz del operador/traslado coherente o procedimientos finitos que reutilicen
+  servicios. Sin nuevo coordinador ni implementación en este incremento.
+- Documental 90/105/120 y aserción 95; ciencia HTTP 10/120, job 150, lease 180,
+  retry_after 210 y total 3600 intactos. No cambiar retry_after global.
+- Muerte local no acredita cancelación remota. Incertidumbre impide reenvíos
+  indebidos y avanzar a otro corpus; limpieza y cortes A/B siguen exigibles.
 
-## EC2 y requisitos acumulados
+## EC2 y habilitación pendientes
 
-- Inspeccion EC2 de solo lectura por el responsable aprobada, en paralelo a CI.
-  Codex no accede a AWS. Instalaciones/migraciones/permisos requieren autorizacion.
-- Release recibida 8d8f31f, workers reales inactivos; shared/.env/APP_KEY/storage
-  persistentes. Despliegue manual y OIDC/SSM pospuestos.
-- Pendientes cinco migraciones, PHPWord/Math/extensiones, disco de productos,
-  identidades/grupo runtime, permisos FPM, unidades y verificacion efectiva EC2.
-- Respaldo cifrado disponible; transferencia externa/restauracion pendientes.
-- [Frontera e instalacion pendiente](FRONTERA_EXTERNA_LINUX.md).
-- [Contrato integrado y barreras reales](ENSAYO_CIENTIFICO_GEMINI_2.md).
-- Sin Gemini, permisos reales, trafico real, cambios AWS o migraciones fuera de testing.
+- Ubuntu 24.04.5, systemd 255.4, PostgreSQL 18.7, PHP 8.3.6, PCNTL/POSIX,
+  cgroup v2/ext4 y recursos inspeccionados por el responsable; Codex no accede a AWS.
+- deploy 1001, worker 999 y runtime 988 existentes; www-data sin grupo runtime.
+  No se han instalado unidades ni aplicado permisos/FPM a la release activa.
+- Append/lectura/fsync y rechazo de truncado del diario sintético bajo worker
+  acreditados por el responsable. Falta preflight completo de instalación.
+- Release pública 8d8f31f y once migraciones; workers reales inactivos.
+  Respaldo cifrado con checksum y restauración de BD aislada aprobados;
+  actualización previa al despliegue y custodia externa pendientes.
+- Propuesta privada: mismo PostgreSQL con BD/rol y runtime separados, código
+  inmutable fuera de Nginx, drop-ins protegidos a SHA privado, servicios existentes.
+  No necesita FPM/frontend/HTTPS nuevos para el recorrido CLI; insumos, productos,
+  autoridad, APP_KEY, permisos y respaldo siguen requiriendo preparación.
+- Linux false, pin vacío y allow_real=false. Habilitación solo tras evidencia
+  exigible y aprobación. OIDC/SSM y despliegue automático siguen pospuestos.
+- [Frontera e instalación](FRONTERA_EXTERNA_LINUX.md).
+  [Contrato integrado](ENSAYO_CIENTIFICO_GEMINI_2.md).
+- Sin Gemini, permisos reales, tráfico, cambios AWS ni migraciones fuera de testing.
