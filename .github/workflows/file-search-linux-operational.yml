@@ -276,6 +276,12 @@ jobs:
           test -f /sys/fs/cgroup/cgroup.controllers
           command -v systemd-run
           sudo -n systemctl show --property=Version
+          # Provision the template's fixed executable without starting any service.
+          # Does not create the /etc or /var/www paths reserved by the native fixture.
+          sudo -n install -d -o root -g root -m 0755 /usr/local/libexec
+          sudo -n install -o root -g root -m 0755 ops/supervise-web-analysis.sh /usr/local/libexec/stateoftheart-web-analysis
+          test "$(stat -c '%u:%g:%a' /usr/local/libexec/stateoftheart-web-analysis)" = 0:0:755
+          cmp ops/supervise-web-analysis.sh /usr/local/libexec/stateoftheart-web-analysis
           systemd-analyze verify ops/systemd/*.service
           php -r 'foreach (["pcntl_async_signals", "pcntl_alarm", "posix_kill", "posix_getpgrp", "posix_getsid"] as $f) { if (!function_exists($f)) { fwrite(STDERR, "Missing effective function: $f\n"); exit(1); } } if (PHP_OS_FAMILY !== "Linux" || PHP_SAPI !== "cli") { exit(1); }'
 
