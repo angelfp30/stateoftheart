@@ -29,6 +29,7 @@ import type { ProjectDetail } from '@/types/project';
 const props = defineProps<{
     project: ProjectDetail;
     analysisAvailable?: boolean;
+    authorizedAnalysis?: { id: number; document_ids: number[] } | null;
     analyses?: {
         data: AnalysisSummary[];
         prev_page_url: string | null;
@@ -496,6 +497,7 @@ function refreshDocuments(): void {
             class="focus-visible:outline-2 focus-visible:outline-ring"
         >
             <ProjectAnalysis
+                :authorized-analysis="authorizedAnalysis"
                 v-if="analyses"
                 :key="project.id"
                 :project="project"

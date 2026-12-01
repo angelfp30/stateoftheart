@@ -11,6 +11,7 @@ const props = defineProps<{
     project: ProjectDetail;
     documents: DocumentSummary[];
     available: boolean;
+    authorizedAnalysis?: { id: number; document_ids: number[] } | null;
     busy: boolean;
     analyses: {
         data: AnalysisSummary[];
@@ -26,7 +27,9 @@ const eligible = computed(() =>
             d.pdf_structure_status === 'valid_by_local_parser',
     ),
 );
-const selected = ref<number[]>([]);
+const selected = ref<number[]>([
+    ...(props.authorizedAnalysis?.document_ids ?? []),
+]);
 watch(eligible, (documents) => {
     selected.value = selected.value.filter((id) =>
         documents.some((document) => document.id === id),
@@ -100,9 +103,14 @@ onUnmounted(() => {
             role="status"
             class="rounded-lg bg-muted p-3 text-sm"
         >
-            Inicio deshabilitado en este entorno. Gemini real permanece
-            deshabilitado. Puedes consultar las ejecuciones persistidas y sus
+            Inicio deshabilitado: no hay un permiso vigente disponible para este
+            corpus. Puedes consultar las ejecuciones persistidas y sus
             resultados disponibles.
+        </p>
+        <p v-if="authorizedAnalysis" class="text-sm text-muted-foreground">
+            Permiso individual disponible para el análisis #{{
+                authorizedAnalysis.id
+            }}. La selección debe coincidir con el corpus autorizado.
         </p>
         <form
             v-if="project.status === 'draft'"

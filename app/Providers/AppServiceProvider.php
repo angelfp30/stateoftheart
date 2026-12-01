@@ -6,6 +6,7 @@ use App\Services\FileSearch\FileSearchTrial;
 use App\Services\FileSearch\FileSearchTrialWorker;
 use App\Services\Operations\SupervisedTrialRuntime;
 use App\Services\Operations\SystemdWorkerBoundary;
+use App\Services\Operations\WebAnalysisApproval;
 use App\Support\TestingDatabaseGuard;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Events\CommandStarting;
@@ -24,6 +25,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->singleton(WebAnalysisApproval::class, fn () => WebAnalysisApproval::installed());
         $this->app->singleton(FileSearchTrial::class);
         $this->app->singleton(FileSearchTrialWorker::class);
         $this->app->singleton(SystemdWorkerBoundary::class);

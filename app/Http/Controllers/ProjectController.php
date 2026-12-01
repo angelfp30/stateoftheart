@@ -13,6 +13,7 @@ use App\Http\Requests\Projects\UpdateProjectRequest;
 use App\Models\Document;
 use App\Models\Project;
 use App\Services\Analysis\AnalysisPresentation;
+use App\Services\Operations\WebAnalysisApproval;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\RedirectResponse;
@@ -59,10 +60,12 @@ class ProjectController extends Controller
     {
         Gate::authorize('view', $project);
         $project->loadCount('documents');
+        $authorizedAnalysis = app(WebAnalysisApproval::class)->available($project);
 
         return Inertia::render('projects/Show', [
             'project' => $project->only(['id', 'title', 'research_topic', 'status', 'created_at', 'updated_at', 'documents_count']),
-            'analysisAvailable' => AnalysisPresentation::canStart(),
+            'analysisAvailable' => AnalysisPresentation::canStart() || $authorizedAnalysis !== null,
+            'authorizedAnalysis' => $authorizedAnalysis,
             'analyses' => $project->analysisRuns()->latest('id')->paginate(10, ['id', 'project_id', 'status', 'created_at'], 'analyses_page'),
             'canUpload' => $request->user()->can('create', [Document::class, $project]),
             'documentLimits' => [

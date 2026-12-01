@@ -1,44 +1,50 @@
 # Estado operativo de Stateoftheart
 
-Actualizado: 30 de noviembre de 2026.
-[Estado anterior](ESTADO_ANTES_INCIDENTE_RUN_1_2026_11_30.md).
-[Incidente y procedimiento propuesto](CIERRE_ADMINISTRATIVO_RUN_1.md).
+Actualizado: 1 de diciembre de 2026.
+[Estado anterior](ESTADO_ANTES_INICIO_WEB_2026_12_01.md).
+[Incremento actual: inicio web supervisado](INICIO_WEB_SUPERVISADO.md).
 
 ## Estado recibido
 
-- Main publicado y desplegado: 2c4d05610b5514e7df0efe72c722c371a67ed0de.
-  Ambos CI, Poppler, preflights Linux y FPM acreditados por el responsable.
-- Run 1: siete PDF, 30065728 bytes; create_store y start_upload confirmados,
-  finish_upload incierto; preparacion needs_review y proveedor pausado.
-- Inventario administrativo recibido: un documento activo, correlacionado por
-  displayName y tamano; faltan respuesta y operacion originales. No se reenvia.
-- Worker detenido, sin leases, jobs ni backends etiquetados segun responsable.
-- Prioridad: cierre administrativo verificable y primer corpus autentico completo.
+- Main publicado ce3deb72eb1fbf6e1eb1c027044abdc293765bd6; ambos CI aprobados
+  segun la ultima actualizacion del responsable.
+- El responsable continua despliegue y ensayos AWS desde otra computadora.
+  Este incremento no toca main, AWS, run 1 ni su cierre administrativo.
+- Prioridad: uno a cinco corpus autenticos y demostracion de la interfaz.
+  Diez es un escenario optimista; no se cambian documentos academicos.
 
-## Incremento local para revision
+## Incremento local independiente
 
-- Cierre exclusivo de run 1 con archivo root-owned independiente y evidencia de
-  ocho solicitudes administrativas; ninguna llamada remota desde el comando.
-- Conserva nueve filas originales, incertidumbre, tres consumos y diario firmado.
-  Importa por separado las ocho observaciones administrativas para capacidad.
-- Cancela localmente; NO marca limpieza cientifica completada ni fabrica corte B.
-  Archivos protegidos deben conservarse para preparar y limpiar otro run.
-- Gateway registra solo etapas, categorias, status y forma/tipos acotados. Nunca
-  cuerpos completos, URLs de sesion, claves, argumentos ni mensajes originales.
-- No se elimina final ni se modifica ResourceNames. Causa exacta original perdida;
-  no hay correccion especulativa de formato o transporte.
-- Modo opcional --one-job conserva daemon, watchdog y permiso: solo un job por
-  invocacion. Permite comprobar primero el upload del proximo corpus real.
-  No es una sonda independiente autorizada para un PDF ni habilitacion general.
-- Sin migraciones, lockfiles, presupuesto ampliado, cambios Poppler/P1-P6/frontend.
+- Rama feat/web-analysis-orchestration, base ce3deb72, worktree independiente.
+- Alternativa 1: run individual previamente autorizado, firma RSA conservada.
+- FPM registra solicitud durable e idempotente, sin credenciales ni transporte.
+  Dos columnas anulables en analysis_runs; ninguna tabla o coordinador nuevo.
+- Reutiliza seleccion, propietario, validadores y consulta/descarga actuales.
+- Supervisor finito root solo ejecuta acciones systemd fijas. Todo PHP se ejecuta
+  como worker sin capacidades; pasos de control sin LoadCredential ni HTTP.
+- Reutiliza daemons, C6/corte A, ciencia y productos. La observacion no despierta
+  ciencia ni altera generaciones. No hay recuperacion ni limpieza automaticas.
+- BindsTo por run debe detener workers si desaparece el supervisor; nueva
+  interaccion nativa pendiente de acreditacion. No cambia watchdog/protocolo.
+- Parada documental explicita admite failed/signal9 solo con la misma invocation,
+  PID0 y cgroup vacio. Fallos inesperados siguen cerrando la secuencia.
+- FPM debe carecer de lectura/escritura sobre el diario; 0660 root:runtime +a
+  no basta si www-data comparte grupo. ACL especifica del NUEVO diario antes de +a;
+  no tocar run1. WebAnalysisApproval rechaza acceso desde FPM.
+- Ruta administrativa --one-job independiente; BindsTo solo por run web.
+- Transporte, opt-ins y permiso individual permanecen cerrados por defecto.
+  Poppler, P1-P6, presupuestos y estructura de productos no se modifican.
 
-## Evidencia y pendientes
+## Validaciones y pendientes
 
-- Pruebas focalizadas Windows con datos ficticios y HTTP cerrado; resultados
-  finales se conservan privadamente y se resumen en el documento del incidente.
-- Validacion nativa del nuevo modo de un job pendiente; Windows no la acredita.
-- Antes de operar: revision/publicacion/despliegue autorizados, respaldo, archivo
-  protegido, autorizacion administrativa separada y verificacion de la capacidad.
-- Permiso vencido no se renueva. Nuevo ensayo requiere permiso individual nuevo,
-  cuotas/coste aprobados y opt-in del SHA revisado; ninguna apertura desde web.
-- No se ejecutaron AWS, Gemini, migraciones reales, staging, commit ni push.
+- PHP focalizado vigente: 27 pruebas/207 aserciones (11/50 nuevas, resto reutilizado); frontend: 11 pruebas aprobadas.
+  PHPStan nivel7, Pint, tipos Vue, build y formato aprobados. Evidencia privada
+  del incremento; stubs shell no acreditan systemd nativo.
+- Pendientes: revision, eventual publicacion/CI, instalacion administrativa del
+  supervisor y drop-ins por run, migracion aditiva y preflight nativo acotado.
+  Nuevo scope web-supervisor preparado (tres datasets systemd/cgroups, no ejecutados),
+  tambien incluido en full automatico. ACL sintetica no sustituye hijo FPM real.
+- Firma/transferencia/instalacion y consentimiento de limpieza siguen siendo
+  administrativos. Tras armar un run, el clic inicia documental/ciencia/productos
+  sin transiciones manuales mientras el recorrido sea satisfactorio.
+- Sin staging, commit, push, merge, acciones AWS, permisos reales o HTTP real.

@@ -42,6 +42,7 @@ class AnalysisRun extends Model
             'started_at' => 'immutable_datetime',
             'interrupted_at' => 'immutable_datetime',
             'finished_at' => 'immutable_datetime',
+            'web_requested_at' => 'immutable_datetime',
         ];
     }
 
@@ -54,6 +55,9 @@ class AnalysisRun extends Model
             if ($run->isDirty('status') && $run->status === AnalysisRunStatus::Completed
                 && RunScientificProcessing::query()->whereKey($run->id)->exists()) {
                 (ScientificContext::current() ?? throw new LogicException('Integrated completion requires its fenced coordinator.'))->assertCompletion($run);
+            }
+            if ($run->getRawOriginal('web_requested_at') !== null && $run->isDirty(['web_requested_at', 'web_authorization_sha256'])) {
+                throw new LogicException('Web execution requests are immutable.');
             }
             $original = AnalysisRunStatus::from($run->getRawOriginal('status'));
             if ($run->isDirty('status') && ! $original->canTransitionTo($run->status)) {

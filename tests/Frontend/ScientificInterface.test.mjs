@@ -433,3 +433,77 @@ await test('findings and claim fragments remain readable without presenting tech
     assert.match(ui.text(), /Texto pendiente/);
     assert.match(ui.text(), /Requiere revisión/);
 });
+
+await test('a preauthorized corpus can be submitted from the real project component with one click', async () => {
+    const calls = [];
+    router.post = (url, data, options) => {
+        calls.push({ url, data, options });
+        options.onBefore?.({});
+        options.onStart?.({});
+    };
+    const ids = [10, 11, 12, 13, 14, 15, 16];
+    const ui = mount('resources/js/components/projects/ProjectAnalysis.vue', {
+        project: { id: 2, status: 'draft', research_topic: 'Synthetic topic' },
+        documents: ids.map((id) => ({
+            id,
+            original_name: 'sample-' + id + '.pdf',
+            status: 'stored',
+            pdf_structure_status: 'valid_by_local_parser',
+        })),
+        authorizedAnalysis: { id: 17, document_ids: ids },
+        available: true,
+        busy: false,
+        analyses: { data: [], prev_page_url: null, next_page_url: null },
+    });
+    assert.match(ui.text(), /#17/);
+    assert.equal(ui.nodes('button')[0].props.disabled, false);
+    ui.nodes('form')[0].props.onSubmit({ preventDefault() {} });
+    ui.nodes('form')[0].props.onSubmit({ preventDefault() {} });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, '/projects/2/analyses');
+    assert.deepEqual(Array.from(calls[0].data.documents), ids);
+    calls[0].options.onFinish({});
+});
+
+await test('a durable web request polls while native preparation has not yet been admitted', async () => {
+    let started = 0;
+    let stopped = 0;
+    const ui = mount(
+        'resources/js/pages/analyses/Show.vue',
+        {
+            project: { id: 2, title: 'Synthetic project' },
+            analysis: {
+                id: 17,
+                status: 'queued',
+                web_requested_at: '2026-12-01T00:00:00Z',
+                processing_status: null,
+                preparation_status: null,
+                stages: [],
+            },
+            results: null,
+            resultError: null,
+            canStart: false,
+        },
+        {
+            usePoll: () => ({
+                start: () => {
+                    started++;
+                },
+                stop: () => {
+                    stopped++;
+                },
+            }),
+        },
+        {
+            '@/components/ScientificValue.vue': {
+                __esModule: true,
+                default: wrapper('div'),
+            },
+        },
+    );
+    assert.equal(started, 1);
+    assert.match(ui.text(), /Solicitud registrada/);
+    ui.props.analysis.status = 'cancelled';
+    await Vue.nextTick();
+    assert.equal(stopped, 1);
+});

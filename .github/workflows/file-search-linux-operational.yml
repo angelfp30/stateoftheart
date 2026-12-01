@@ -12,6 +12,7 @@ on:
       - 'app/Services/Analysis/**'
       - 'app/Jobs/AdvanceScientificProcessing.php'
       - 'ops/systemd/**'
+      - 'ops/supervise-web-analysis.sh'
       - 'app/Services/Analysis/AnalysisConfiguration.php'
       - 'app/Services/Documents/**'
       - 'app/Actions/*FileSearch*.php'
@@ -71,6 +72,7 @@ on:
       - 'app/Services/Analysis/**'
       - 'app/Jobs/AdvanceScientificProcessing.php'
       - 'ops/systemd/**'
+      - 'ops/supervise-web-analysis.sh'
       - 'app/Services/Analysis/AnalysisConfiguration.php'
       - 'app/Services/Documents/**'
       - 'app/Actions/*FileSearch*.php'
@@ -133,6 +135,7 @@ on:
           - blocked
           - boundary
           - scientific
+          - web-supervisor
           - full
 
 permissions:
@@ -298,6 +301,7 @@ jobs:
               blocked) selection=(tests/OperationalLinux/FileSearchDaemonTest.php --filter='failure-db-lock|query-db-lock|http-timeout-descendants') ;;
               boundary) selection=(tests/Unit/SystemdWorkerPropertiesTest.php tests/OperationalLinux/WorkerInitializationTest.php tests/OperationalLinux/WorkerBoundaryTest.php --filter='initialization|missing or incomplete startup|private runtime' --bail) ;;
               scientific) selection=(tests/OperationalLinux/ScientificDaemonTest.php) ;;
+              web-supervisor) selection=(tests/OperationalLinux/WebAnalysisSupervisorTest.php) ;;
               full) selection=(tests/OperationalLinux) ;;
               *) exit 1 ;;
             esac

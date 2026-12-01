@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Actions\CreateAnalysisRun;
+use App\Actions\RequestAuthorizedWebAnalysis;
 use App\Actions\RequestFileSearchPreparation;
 use App\Actions\RequestScientificProcessing;
 use App\Exceptions\ProjectFilesBusy;
@@ -13,6 +14,7 @@ use App\Services\Analysis\AnalysisConfiguration;
 use App\Services\Analysis\AnalysisPresentation;
 use App\Services\Analysis\ScientificFailure;
 use App\Services\FileSearch\FileSearchCoordinationException;
+use App\Services\Operations\WebAnalysisApproval;
 use App\Services\Products\ScientificProductData;
 use App\Services\Products\ScientificProducts;
 use Illuminate\Http\RedirectResponse;
@@ -22,6 +24,7 @@ use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
+use Throwable;
 
 final class AnalysisController extends Controller
 {
@@ -33,6 +36,15 @@ final class AnalysisController extends Controller
             'documents.*' => ['required', 'integer', 'min:1', 'distinct'],
             'idempotency_key' => ['required', 'uuid'],
         ]);
+        if (! AnalysisPresentation::canStart()) {
+            try {
+                $run = app(RequestAuthorizedWebAnalysis::class)->handle($request->user(), $project, $input['documents']);
+            } catch (Throwable) {
+                throw ValidationException::withMessages(['analysis' => 'No hay un permiso vigente para esta selección o el ensayo requiere revisión administrativa. No se ha iniciado transporte desde la web.']);
+            }
+
+            return to_route('projects.analyses.show', [$project, $run]);
+        }
         $this->assertAvailable();
         // Explicit indexing opt-in is restricted to the existing HTTP-fake testing profile.
         $configuration = AnalysisConfiguration::defaults(2);
@@ -53,6 +65,16 @@ final class AnalysisController extends Controller
     public function start(Request $request, Project $project, AnalysisRun $analysis): RedirectResponse
     {
         Gate::authorize('transition', $analysis);
+        if (! AnalysisPresentation::canStart()) {
+            try {
+                app(RequestAuthorizedWebAnalysis::class)->handle($request->user(), $project,
+                    array_values(array_map(intval(...), $analysis->runDocuments()->pluck('document_id')->all())), $analysis->id);
+            } catch (Throwable) {
+                throw ValidationException::withMessages(['analysis' => 'El inicio requiere un permiso vigente para este corpus y un estado operativo válido.']);
+            }
+
+            return to_route('projects.analyses.show', [$project, $analysis]);
+        }
         $this->assertAvailable();
         try {
             app(RequestScientificProcessing::class)->handle($request->user(), $analysis, config('gemini.model'));
@@ -79,9 +101,9 @@ final class AnalysisController extends Controller
             'analysis' => AnalysisPresentation::summary($analysis),
             'results' => $results,
             'resultError' => $resultError,
-            'canStart' => AnalysisPresentation::canStart() && $request->user()->can('transition', $analysis)
+            'canStart' => $request->user()->can('transition', $analysis) && ((app(WebAnalysisApproval::class)->available($project)['id'] ?? null) === $analysis->id || (AnalysisPresentation::canStart()
                 && $analysis->status->value === 'queued' && $analysis->fileSearch?->preparation_status->value === 'ready'
-                && ! RunScientificProcessing::query()->whereKey($analysis->id)->exists(),
+                && ! RunScientificProcessing::query()->whereKey($analysis->id)->exists())),
         ]);
     }
 
