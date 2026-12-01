@@ -216,29 +216,9 @@ final class ScientificProfile
             'transport' => $snapshot['transport'], 'adapter' => $snapshot['adapter'], 'api_version' => $snapshot['api_version']];
     }
 
-    /** Reject rather than retain credentials accidentally echoed by an invalid provider response.
-     * No credentials/configuration secrets are read for this check.
-     */
-    public static function safe(string $bytes): void
+    /** No credentials/configuration secrets are read by this barrier. */
+    public static function safe(#[\SensitiveParameter] string $bytes): void
     {
-        $decoded = json_decode($bytes, true, 512);
-        if (is_array($decoded)) {
-            $walk = function (array $values) use (&$walk): void {
-                foreach ($values as $key => $value) {
-                    if (is_string($key) && preg_match('/\A(?:api[_-]?key|access[_-]?token|refresh[_-]?token|authorization|password|secret|headers)\z/i', $key)) {
-                        throw new ScientificFailure('sensitive_payload_rejected');
-                    }
-                    if (is_array($value)) {
-                        $walk($value);
-                    } elseif (is_string($value)) {
-                        self::safe($value);
-                    }
-                }
-            };
-            $walk($decoded);
-        }
-        if (preg_match('/(?:Bearer\s+[a-z0-9._~+\/-]+|AIza[a-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY|["\x27]?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|authorization|password|secret)["\x27]?\s*[:=])/i', $bytes)) {
-            throw new ScientificFailure('sensitive_payload_rejected');
-        }
+        ScientificPayloadSafety::check($bytes);
     }
 }

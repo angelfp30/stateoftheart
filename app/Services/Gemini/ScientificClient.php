@@ -4,6 +4,7 @@ namespace App\Services\Gemini;
 
 use App\Services\Analysis\ScientificContext;
 use App\Services\Analysis\ScientificFailure;
+use App\Services\Analysis\ScientificPayloadSafety;
 use App\Services\Analysis\ScientificProfile;
 use App\Services\FileSearch\FileSearchTrial;
 use App\Services\FileSearch\FileSearchTrialAuthorization;
@@ -20,7 +21,7 @@ final class ScientificClient
     /** @param array<string,mixed> $request
      * @param  array<string,mixed>  $profile
      */
-    public function post(array $request, array $profile): Response
+    public function post(#[\SensitiveParameter] array $request, #[\SensitiveParameter] array $profile): Response
     {
         ScientificProfile::assertCompatible($profile);
         // Signed authorization and operational Linux approval precede every live send.
@@ -49,7 +50,8 @@ final class ScientificClient
                 throw new ScientificFailure('invalid_scientific_request');
             }
         }
-        ScientificProfile::safe(json_encode($request, JSON_THROW_ON_ERROR));
+        ScientificPayloadSafety::check(json_encode($request, JSON_THROW_ON_ERROR), 'request_transport',
+            runId: ScientificContext::current()?->runId, stageId: ScientificContext::current()?->stageId);
         $limit = $profile['limits']['response_bytes'];
 
         if (($profile['authorization_ref'] ?? null) !== null) {

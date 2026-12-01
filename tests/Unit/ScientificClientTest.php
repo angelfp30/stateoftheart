@@ -13,7 +13,7 @@ function syntheticInteraction(string $status = 'completed'): array
 {
     return ['id' => 'synthetic_interaction', 'model' => 'gemini-3.5-flash-lite', 'status' => $status,
         'created' => '2026-11-28T12:00:00Z', 'updated' => '2026-11-28T12:00:00Z',
-        'steps' => [['type' => 'thought', 'signature' => 'synthetic_signature', 'summary' => [['type' => 'text', 'text' => 'not output']]],
+        'steps' => [['type' => 'thought', 'signature' => base64_encode('synthetic_signature'), 'summary' => [['type' => 'text', 'text' => 'not output']]],
             ['type' => 'model_output', 'content' => [['type' => 'text', 'text' => '[]']]]]];
 }
 
@@ -90,7 +90,7 @@ test('Interactions decoding rejects unexpected identities tools and malformed en
     $raw = syntheticInteraction();
     match ($fault) {
         'model' => $raw['model'] = 'gemini-4-hydrogen',
-        'thought' => $raw['steps'][0]['signature'] = null,
+        'thought' => $raw['steps'][0]['signature'] = [],
         'tool' => $raw['steps'][] = ['type' => 'google_search_call', 'id' => 'foreign'],
         'annotations' => $raw['steps'][1]['content'][0]['annotations'] = [['type' => 'file_citation']],
         'status' => $raw['status'] = 'blocked',
@@ -122,7 +122,7 @@ test('usage remains unknown when absent partial or inconsistent and totals are n
 test('File Search steps require exact linkage and never become scientific output', function () {
     $raw = syntheticInteraction();
     array_splice($raw['steps'], 1, 0, [['type' => 'file_search_call', 'id' => 'synthetic_call'],
-        ['type' => 'file_search_result', 'call_id' => 'synthetic_call', 'signature' => 'synthetic']]);
+        ['type' => 'file_search_result', 'call_id' => 'synthetic_call', 'signature' => base64_encode('synthetic')]]);
     expect(InteractionResponse::decode(json_encode($raw), ['gemini-3.5-flash-lite'], true)['steps'])->toHaveCount(3)
         ->and(InteractionResponse::decode(json_encode($raw), ['gemini-3.5-flash-lite']))->toBeNull();
     $raw['steps'][2]['call_id'] = 'another';

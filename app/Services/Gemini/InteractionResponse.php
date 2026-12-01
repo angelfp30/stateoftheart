@@ -8,7 +8,7 @@ final class InteractionResponse
     /** @param list<string> $models
      * @return array<string,mixed>|null
      */
-    public static function decode(string $body, array $models, bool $retrieval = false): ?array
+    public static function decode(#[\SensitiveParameter] string $body, array $models, bool $retrieval = false): ?array
     {
         $response = json_decode($body, true);
         if (! is_array($response) || ! is_string($response['id'] ?? null)
@@ -41,7 +41,7 @@ final class InteractionResponse
                 continue;
             }
             if (($step['type'] ?? null) === 'thought') {
-                if (! is_string($step['signature'] ?? null) || $step['signature'] === ''
+                if (! self::validSignature($step['signature'] ?? null)
                     || ! is_array($step['summary'] ?? []) || ! array_is_list($step['summary'] ?? [])) {
                     return null;
                 }
@@ -53,6 +53,7 @@ final class InteractionResponse
                 $call = $step['type'] === 'file_search_call';
                 $id = $step[$call ? 'id' : 'call_id'] ?? null;
                 if (! is_string($id) || preg_match('/\A[a-zA-Z0-9_-]{1,512}\z/', $id) !== 1
+                    || ! self::validSignature($step['signature'] ?? null)
                     || ($call ? isset($calls[$id]) : (! isset($calls[$id]) || isset($results[$id])))) {
                     return null;
                 }
@@ -61,6 +62,9 @@ final class InteractionResponse
                 } else {
                     $results[$id] = true;
                 }
+                // No continuation is sent. Opaque backend signatures are unnecessary in
+                // scientific results; the original bytes remain in the hashed receipt.
+                unset($step['signature']);
                 $steps[] = $step;
 
                 continue;
@@ -85,10 +89,23 @@ final class InteractionResponse
         return $response;
     }
 
+    private static function validSignature(#[\SensitiveParameter] mixed $signature): bool
+    {
+        if ($signature === null) {
+            return true; // Optional and nullable in the official Interactions response types.
+        }
+        if (! is_string($signature) || $signature === '') {
+            return false;
+        }
+        $decoded = base64_decode($signature, true);
+
+        return $decoded !== false && base64_encode($decoded) === $signature;
+    }
+
     /** Provider fields remain independent: never sum totals and their components.
      * @return array<string,mixed>
      */
-    public static function metadata(string $body, int $httpStatus, ?string $retryAfter = null): array
+    public static function metadata(#[\SensitiveParameter] string $body, int $httpStatus, ?string $retryAfter = null): array
     {
         $decoded = json_decode($body, true);
         $response = is_array($decoded) ? $decoded : [];

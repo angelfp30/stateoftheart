@@ -29,7 +29,7 @@ final class ScientificReceipt
     }
 
     /** @return array<string,mixed> */
-    public function record(ScientificContext $context, Response $response, bool $eligible): array
+    public function record(#[\SensitiveParameter] ScientificContext $context, #[\SensitiveParameter] Response $response, bool $eligible): array
     {
         $processing = RunScientificProcessing::query()->findOrFail($context->runId);
         $stage = RunStage::query()->findOrFail($context->stageId);
@@ -38,7 +38,7 @@ final class ScientificReceipt
             || strlen($raw) > $processing->snapshot['limits']['response_bytes']) {
             throw new ScientificFailure('receipt_identity_or_size');
         }
-        ScientificProfile::safe($raw);
+        ScientificPayloadSafety::check($raw, 'receipt_record', $response->status(), $context->runId, $stage->id, $processing->snapshot, $stage->stage === 'F2.4');
         $receipt = ['version' => 1, 'run_id' => $context->runId, 'stage_id' => $context->stageId,
             'generation' => $context->generation, 'admission_sha256' => $processing->fingerprint,
             'request_sha256' => $stage->request_sha256, 'response_sha256' => hash('sha256', $raw),
@@ -83,7 +83,7 @@ final class ScientificReceipt
     /** Read only: no HTTP, reissue, terminal rewrite or promotion.
      * @return array<string,mixed>|null
      */
-    public function read(RunScientificProcessing $processing, RunStage $stage): ?array
+    public function read(#[\SensitiveParameter] RunScientificProcessing $processing, #[\SensitiveParameter] RunStage $stage): ?array
     {
         $disk = Storage::disk('local');
         $path = $this->path($processing, $stage);
@@ -106,7 +106,7 @@ final class ScientificReceipt
                 || ! hash_equals($receipt['response_sha256'] ?? '', hash('sha256', $raw))) {
                 throw new ScientificFailure('receipt_integrity');
             }
-            ScientificProfile::safe($raw);
+            ScientificPayloadSafety::check($raw, 'receipt_read', $receipt['http_status'], $processing->run_id, $stage->id, $processing->snapshot, $stage->stage === 'F2.4');
 
             return $receipt;
         } catch (Throwable) {

@@ -6,7 +6,8 @@ use LogicException;
 
 final class ScientificFailure extends LogicException
 {
-    public function __construct(public readonly string $reason)
+    /** @param array<string,int|string|null> $diagnostic */
+    public function __construct(public readonly string $reason, public readonly array $diagnostic = [])
     {
         parent::__construct($reason);
     }

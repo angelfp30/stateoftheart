@@ -456,3 +456,51 @@ test('seven document signed integrated corpus with provisional uploads reaches C
         Http::assertSentCount(70);
     });
 });
+
+test('signed seven document failed science with one consumed reservation closes normally with original A and B without products', function () {
+    [$run, $authorization] = integratedInput(documentCount: 7);
+    app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($run) {
+        $p = app(RequestFileSearchPreparation::class)->handle($run->project->user, $run);
+        $profile = app(FileSearchTrial::class)->scientificProfile();
+        app(RequestScientificProcessing::class)->handle($run->project->user, $run, $profile['model'], $profile);
+        $provider = new FileSearchTrialFakeProvider($run->id);
+        Http::fake(['https://generativelanguage.googleapis.com/*' => $provider(...)]);
+        for ($i = 0; $i < 17; $i++) {
+            integratedDue($run);
+            (new AdvanceFileSearchPreparation($run->id))->handle(app(LocalPreparationWork::class));
+        }
+        expect($p->fresh()->preparation_status->value)->toBe('ready')
+            ->and($p->documents()->where('status', 'active')->where('provider_state', 'STATE_ACTIVE')->count())->toBe(7);
+        $aPath = 'private/file-search-trials/'.$run->id.'/cut-A.json';
+        $a = Storage::disk('local')->get($aPath);
+        ScientificFixtures::fake($run, fn () => Http::response('{"secret":"SYNTHETIC-ONLY"}', 200), providerContract: true);
+        integratedAdvance($run);
+        $processing = RunScientificProcessing::findOrFail($run->id);
+        expect($processing->status)->toBe('failed')->and($processing->requests_reserved)->toBe(1)
+            ->and($processing->output_tokens_reserved)->toBe(2048)->and($processing->lease_token)->toBeNull();
+        $remaining = RunStage::query()->where('run_id', $run->id)->where('state', 'pending')->get();
+        expect($remaining)->toHaveCount(18)->and($remaining->every(fn ($stage) => $stage->deliveries === 0))->toBeTrue();
+        $snapshot = $processing->snapshot;
+        $generation = $processing->generation;
+        app(FileSearchTrial::class)->stopScience($run->id);
+        $provider = new FileSearchTrialFakeProvider($run->id);
+        Http::fake(['https://generativelanguage.googleapis.com/*' => $provider(...)]);
+        for ($i = 0; $i < 25; $i++) {
+            integratedDue($run);
+            app(FileSearchAdmission::class)->cleanup($run->project->user, $run->id, $i !== 0, true);
+        }
+        $b = json_decode(Storage::disk('local')->get('private/file-search-trials/'.$run->id.'/cut-B.json'), true);
+        expect($b['evidence']['phase'])->toBe('revoked')->and($b['evidence']['cleanup_status'])->toBe('completed')
+            ->and($b['evidence']['scientific']['status'])->toBe('failed')
+            ->and($b['evidence']['scientific']['requests_reserved'])->toBe(1)
+            ->and($b['evidence']['scientific']['scientifically_approved'])->toBeFalse()
+            ->and($b['evidence']['previous_sha256'])->toBe(json_decode($a, true)['sha256'])
+            ->and(Storage::disk('local')->get($aPath))->toBe($a)
+            ->and(Storage::disk('scientific_products')->allFiles())->toBe([])
+            ->and($run->fresh()->status)->toBe(AnalysisRunStatus::Failed)
+            ->and($processing->fresh()->snapshot)->toBe($snapshot)->and($processing->fresh()->generation)->toBe($generation)
+            ->and($processing->fresh()->requests_reserved)->toBe(1);
+        expect(array_filter($b['evidence']['used'], 'is_array'))->toHaveCount(1);
+        expect(array_filter($b['evidence']['used'], fn ($value) => $value === 'cleanup'))->toHaveCount(25);
+    });
+});

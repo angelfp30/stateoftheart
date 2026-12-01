@@ -59,7 +59,7 @@ final class ScientificContext
     }
 
     /** @return array<string,mixed>|null */
-    public static function decode(string $body, string $model, bool $retrieval = false): ?array
+    public static function decode(#[\SensitiveParameter] string $body, string $model, bool $retrieval = false): ?array
     {
         $snapshot = self::current()?->snapshot();
         if ($snapshot !== null && ScientificProfile::provider($snapshot)) {
@@ -106,7 +106,7 @@ final class ScientificContext
     }
 
     /** @param array<string,mixed> $request */
-    public static function post(string $stage, array $request): Response
+    public static function post(string $stage, #[\SensitiveParameter] array $request): Response
     {
         ScientificProfile::guard();
         $context = self::current();
@@ -122,11 +122,11 @@ final class ScientificContext
     }
 
     /** @param array<string,mixed> $request */
-    private function send(string $stage, array $request): Response
+    private function send(string $stage, #[\SensitiveParameter] array $request): Response
     {
         app(ScientificProcessing::class)->independent();
         $body = json_encode($request, JSON_THROW_ON_ERROR);
-        ScientificProfile::safe($body);
+        ScientificPayloadSafety::check($body, 'request_admission', runId: $this->runId, stageId: $this->stageId);
         $recorded = app(ScientificProcessing::class)->locked($this->runId, function ($run, $preparation, $processing) use ($stage, $request, $body) {
             if ($processing === null) {
                 throw new ScientificFailure('admission_missing');
@@ -215,7 +215,7 @@ final class ScientificContext
             $error = 'scientific_response_budget';
         }
         try {
-            ScientificProfile::safe($raw);
+            ScientificPayloadSafety::check($raw, 'http_response', $response->status(), $this->runId, $this->stageId, $this->snapshot(), $stage === 'F2.4');
         } catch (ScientificFailure) {
             $error = 'sensitive_payload_rejected';
         }
@@ -257,7 +257,7 @@ final class ScientificContext
     }
 
     /** @param array<string,mixed> $result */
-    public function complete(array $result): void
+    public function complete(#[\SensitiveParameter] array $result): void
     {
         $snapshot = $this->snapshot();
         if (ScientificProfile::provider($snapshot)) {
@@ -271,7 +271,7 @@ final class ScientificContext
         }
         unset($result['retrieval'],$result['p1_results'],$result['p2_result'],$result['p3_result'],$result['p4_result'],$result['p5_result'],$result['request'],$result['response_body']);
         $body = json_encode($result, JSON_THROW_ON_ERROR);
-        ScientificProfile::safe($body);
+        ScientificPayloadSafety::check($body, 'result_persistence', runId: $this->runId, stageId: $this->stageId);
         app(ScientificProcessing::class)->locked($this->runId, function ($run, $preparation, $processing) use ($result, $body): void {
             if ($processing === null) {
                 throw new ScientificFailure('admission_missing');

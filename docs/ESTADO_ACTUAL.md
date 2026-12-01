@@ -1,11 +1,28 @@
 # Estado operativo de Stateoftheart
 
-Actualizado: 1 de diciembre de 2026. Integracion consolidada autorizada en main.
+Actualizado: 1 de diciembre de 2026. Correccion local focalizada sobre f344024.
 [Historico anterior al incidente](ESTADO_ANTES_INCIDENTE_RUN_2_2026_12_01.md).
 [Historico anterior al inicio web](ESTADO_ANTES_INICIO_WEB_2026_12_01.md).
 [Compatibilidad Gemini y cierre run 2](INCIDENTE_RUN_2_COMPATIBILIDAD_GEMINI.md).
 [Cierre run 1](CIERRE_ADMINISTRATIVO_RUN_1.md).
 [Inicio web y supervisor nativo](INICIO_WEB_SUPERVISADO.md).
+
+## Incidente cientifico run 3
+
+- [Firmas Interactions, diagnostico y cierre normal](INCIDENTE_RUN_3_FIRMAS_INTERACTIONS.md).
+- Base f344024 acreditada en AWS/CI segun responsable; siete PDF active, A conservado.
+  Primera F2.4 fallo sensitive_payload_rejected/HTTP200 antes de guardar cuerpo/recibo;
+  una reserva de19 consumida. Regla exacta y causa real no demostradas.
+- Tratamiento solo de firmas Base64 en pasos documentados y envelopes validados;
+  inspeccion de bytes decodificados, proteccion restante intacta y diagnostico saneado.
+  Cuerpos originales, hashes, recibos, presupuesto y diario sin cambios de semantica.
+- No reanudar run3. Cierre normal permite failed y B sin productos tras ausencia remota;
+  conservar fallo y reserva. Observer mantiene scientific_review incluso tras cierre.
+- Incremento local sin commit/push, AWS ni Gemini:152 unitarias/359 aserciones,
+  116 regresiones/1101 y9 comprobaciones finales/238, todas aprobadas;
+  Cierre final de siete/23 aserciones conserva A, fallo y reserva, genera B
+  sin productos. Pint, PHPStan7 y formato correctos. CI funcional/Linux y frontend
+  exacto se exigiran tras publicacion autorizada.
 
 ## Release consolidada
 
@@ -15,8 +32,8 @@ Actualizado: 1 de diciembre de 2026. Integracion consolidada autorizada en main.
 - Unico conflicto: este resumen operativo. Ambas implementaciones conservadas.
   El verificador compartido de cierres usado por admision web comprueba ahora
   los archivos de incidentes 1 y 2; no acepta solo un marcador administrativo.
-- Sin despliegue AWS, permisos reales nuevos ni solicitudes reales a Gemini.
-  Transporte y opt-ins individuales permanecen cerrados por defecto.
+- Este agente no desplego ni emitio permisos reales. El responsable acredita
+  f344024 en AWS; transporte y opt-ins individuales siguen cerrados por defecto.
 
 ## Compatibilidad e incidentes
 
@@ -53,7 +70,7 @@ Actualizado: 1 de diciembre de 2026. Integracion consolidada autorizada en main.
   Modo0660 con grupo runtime compartido no acredita aislamiento. Verificar hijo
   FPM real; no modificar diarios historicos ni credenciales para habilitar web.
 - Via administrativa --one-job independiente; BindsTo solo en runs web nuevos.
-  Preparar nuevo permiso de la release consolidada tras cerrar/archivar run 2.
+  Preparar nuevo permiso de la release corregida tras cerrar/archivar run 3.
 
 ## Validacion y salida operativa
 
@@ -66,8 +83,8 @@ Actualizado: 1 de diciembre de 2026. Integracion consolidada autorizada en main.
 - No repetir las 248 localmente. Suite web focalizada sobre la combinacion;
   workflows tests y file-search-linux-operational full sobre el SHA final.
   Exigir ambos verdes y frontend con ese mismo SHA antes del despliegue.
-- Pendientes AWS: release inmutable y frontend verificado, respaldo, migracion
-  aditiva, cierre run 2 con consentimientos de borrado y archivo protegido;
+- Base f344024 desplegada y acreditada segun responsable. Pendientes actuales:
+  cierre normal/custodia run3, capacidad disponible y nueva release acreditada;
   despues nuevo permiso offline y supervisor/ACL/drop-ins por corpus nuevo.
 - Firma, transferencia, opt-in individual, armado y consentimiento de limpieza
   siguen administrativos. Sin resultados cientificos autenticos nuevos aqui.
@@ -84,3 +101,12 @@ verificacion de unidades, ACL, BindsTo, SIGKILL y ausencia de procesos/cgroups.
 No se modifican codigo productivo, watchdogs ni controles. Nueva publicacion
 requiere full de ambos workflows y frontend del nuevo SHA; el artefacto de
 886a66c no acredita esa revision posterior.
+
+## Acreditacion de la release base
+
+f344024109ecb32cb556c0b8e2e21f3774159360 aprobo finalmente ambos CI completos:
+[funcional](https://github.com/angelfp30/stateoftheart/actions/runs/46600346731),
+2002 PHP y55 frontend, una omision historica documentada;
+[Linux full](https://github.com/angelfp30/stateoftheart/actions/runs/46600346748),
+72 casos sin omisiones, incluidos supervisor web y ciencia.
+Esta evidencia acredita la base, no el incremento local de firmas.

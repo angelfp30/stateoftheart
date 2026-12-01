@@ -18,9 +18,11 @@ use GuzzleHttp\Psr7\Response;
 use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Tests\Support\P1Fixtures;
 use Tests\Support\ScientificFixtures;
@@ -41,7 +43,7 @@ function providerAdmission(int $documents = 5): array
         putenv($previousCorpus === false ? 'EVIDENCE_CORPUS_PATH' : 'EVIDENCE_CORPUS_PATH='.$previousCorpus);
     }
     config(['queue.connections.database.retry_after' => 210]);
-    ScientificFixtures::fake($run, providerContract: true);
+    ScientificFixtures::fake($run, providerContract: true, longSignatures: $documents === 7);
     $profile = ScientificProfile::providerSnapshot($documents);
     $processing = app(RequestScientificProcessing::class)->handle($run->project->user, $run, $profile['model'], $profile);
 
@@ -116,6 +118,11 @@ test('seven technical documents complete P6 and products within the unchanged pe
         $rawBytes += strlen(base64_decode($stage->response_body, true));
         $receipt = app(ScientificReceipt::class)->read($processing, $stage);
         expect($receipt)->not->toBeNull();
+        $raw = base64_decode($stage->response_body, true);
+        expect($receipt['body_base64'])->toBe($stage->response_body)
+            ->and($receipt['response_sha256'])->toBe(hash('sha256', $raw))->toBe($stage->response_sha256)
+            ->and($raw)->toContain(ScientificFixtures::opaqueSignature())
+            ->and($stage->result_body)->not->toContain(ScientificFixtures::opaqueSignature());
         $receiptLogical += strlen(json_encode($receipt, JSON_THROW_ON_ERROR));
         $lateReceipts += (int) ! $receipt['publication_eligible'];
     }
@@ -354,4 +361,68 @@ test('native job keeps the historical fixed timeout and validates the provider t
         'snapshot' => json_encode($historical), 'fingerprint' => ScientificProfile::fingerprint($historical)]);
     expect((new AdvanceScientificProcessing($run->id, 1))->timeout)->toBe(60);
     Http::assertNothingSent();
+});
+
+test('a rejected HTTP 200 records sanitized diagnosis and original hash without body receipt refund or replay', function () {
+    [$run, $processing] = providerAdmission();
+    Log::spy();
+    $raw = json_encode(['steps' => [['content' => [['text' => 'Bearer SYNTHETIC-NOT-A-CREDENTIAL']]]]]);
+    ScientificFixtures::fake($run, fn () => Http::response($raw, 200), providerContract: true);
+    providerAdvance($run);
+    $stage = RunStage::query()->where('run_id', $run->id)->orderBy('position')->firstOrFail();
+    $after = $processing->fresh();
+    expect($stage->state)->toBe('failed')->and($stage->error_code)->toBe('sensitive_payload_rejected')
+        ->and($stage->http_status)->toBe(200)->and($stage->response_sha256)->toBe(hash('sha256', $raw))
+        ->and($stage->response_body)->toBeNull()->and($stage->result_body)->toBeNull()
+        ->and($after->requests_reserved)->toBe(1)->and($after->output_tokens_reserved)->toBe(2048)
+        ->and($after->persisted_bytes)->toBeGreaterThanOrEqual(ScientificReceipt::reservation($after->snapshot))
+        ->and(Storage::disk('local')->allFiles('private/scientific-receipts'))->toBe([]);
+    Log::shouldHaveReceived('warning')->once()->with('scientific_payload_rejected', [
+        'rule' => 'text.bearer', 'location' => '$.steps[0].content[0].text', 'phase' => 'http_response', 'http_status' => 200,
+        'body_bytes' => strlen($raw), 'body_sha256' => hash('sha256', $raw), 'run_id' => $run->id, 'stage_id' => $stage->id,
+    ]);
+    providerAdvance($run);
+    expect(app(ScientificProcessing::class)->recover())->toBe(0)
+        ->and($after->fresh()->only(['generation', 'requests_reserved', 'output_tokens_reserved', 'persisted_bytes']))
+        ->toBe($after->only(['generation', 'requests_reserved', 'output_tokens_reserved', 'persisted_bytes']));
+    Http::assertSentCount(1);
+});
+
+test('receipt integrity and the same credential barrier apply on read even to correctly reencrypted synthetic bytes', function () {
+    [$run, $processing] = providerAdmission();
+    providerAdvance($run);
+    $stage = RunStage::query()->where('run_id', $run->id)->orderBy('position')->firstOrFail();
+    $receipt = app(ScientificReceipt::class)->read($processing->fresh(), $stage);
+    $body = json_decode(base64_decode($receipt['body_base64'], true), true);
+    $body['steps'][0]['signature'] = base64_encode('{"secret":"SYNTHETIC-ONLY"}');
+    $raw = json_encode($body);
+    $receipt['body_base64'] = base64_encode($raw);
+    $receipt['response_sha256'] = hash('sha256', $raw);
+    $path = 'private/scientific-receipts/'.$run->id.'/'.$processing->fingerprint.'/'.$stage->id.'.enc';
+    Storage::disk('local')->put($path, Crypt::encryptString(json_encode($receipt)));
+    Log::spy();
+    expect(fn () => app(ScientificReceipt::class)->read($processing->fresh(), $stage))
+        ->toThrow(ScientificFailure::class, 'receipt_integrity');
+    Log::shouldHaveReceived('warning')->once()->with('scientific_payload_rejected', Mockery::on(fn ($context) => $context['phase'] === 'receipt_read' && $context['rule'] === 'key.secret'
+        && $context['body_sha256'] === hash('sha256', $raw) && ! str_contains(json_encode($context), 'SYNTHETIC-ONLY')));
+    expect($stage->fresh()->state)->toBe('completed');
+    Http::assertSentCount(1);
+});
+
+test('receipt recording independently rejects credentials without overwriting the original immutable receipt', function () {
+    [$run, $processing] = providerAdmission();
+    providerAdvance($run);
+    $stage = RunStage::query()->where('run_id', $run->id)->orderBy('position')->firstOrFail();
+    $processing->refresh();
+    $receipt = app(ScientificReceipt::class)->read($processing, $stage);
+    $raw = '{"authorization":"SYNTHETIC-ONLY"}';
+    $context = new ScientificContext($run->id, $stage->id, $processing->generation, 'synthetic-token');
+    $response = new Illuminate\Http\Client\Response(new Response(200, [], $raw));
+    Log::spy();
+    expect(fn () => app(ScientificReceipt::class)->record($context, $response, true))
+        ->toThrow(ScientificFailure::class, 'sensitive_payload_rejected');
+    Log::shouldHaveReceived('warning')->once()->with('scientific_payload_rejected', Mockery::on(fn ($context) => $context['phase'] === 'receipt_record' && $context['rule'] === 'key.authorization'
+        && $context['body_sha256'] === hash('sha256', $raw) && $context['http_status'] === 200));
+    expect(app(ScientificReceipt::class)->read($processing, $stage))->toBe($receipt);
+    Http::assertSentCount(1);
 });
