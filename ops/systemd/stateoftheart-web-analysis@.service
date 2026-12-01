@@ -1,0 +1,16 @@
+[Unit]
+Description=Stateoftheart finite preapproved web analysis %i
+After=network.target postgresql.service
+[Service]
+Type=exec
+User=root
+Group=root
+EnvironmentFile=/etc/stateoftheart/web-analysis-%i.env
+ExecStart=/usr/local/libexec/stateoftheart-web-analysis %i
+RuntimeMaxSec=15000s
+TimeoutStopSec=95s
+KillMode=control-group
+Restart=no
+UMask=0077
+# Root runs only the administrator-installed finite shell script, never Laravel.
+# No [Install]: operator arms one signed run; not enabled at boot.

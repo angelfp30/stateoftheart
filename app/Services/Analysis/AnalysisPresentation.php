@@ -31,6 +31,7 @@ final class AnalysisPresentation
 
         return [
             ...$run->only(['id', 'project_id', 'status', 'created_at', 'started_at', 'finished_at', 'error_code']),
+            'web_requested_at' => $run->getAttribute('web_requested_at'),
             'preparation_status' => $run->fileSearch?->preparation_status->value,
             'processing_status' => $processing?->status,
             'completed_units' => $stages->where('state', 'completed')->count(),

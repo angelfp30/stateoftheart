@@ -295,3 +295,16 @@ publicacion autorizadas, integrar el cambio de main una sola vez en esa rama,
 conciliar ESTADO_ACTUAL y ejecutar sus regresiones. No actualizar su worktree,
 rama o CI durante este incidente. Publicacion/despliegue/cierre real y posterior
 integracion web son acciones pendientes de autorizacion independiente.
+
+## Publicacion e integracion consolidadas autorizadas
+
+El responsable autorizo commit/push y merge web en main el 1 de diciembre.
+Correccion publicada: 71beff9bdba3f433eb745cbadd48895d65a93e31.
+La integracion toma ca3dcc669dde3b338a1c883627bc1d5d1353d1a7 sin modificar
+su rama/worktree. Solo ESTADO_ACTUAL presenta conflicto de contenido.
+Se conserva el historico anterior; las restricciones de publicacion del apartado
+previo quedan sustituidas por esta autorizacion. AWS, borrados y Gemini real
+siguen pendientes de autorizacion independiente. Exigir ambos CI completos y
+artefacto frontend del SHA consolidado, aplicar la migracion web aditiva y seguir
+este mismo procedimiento de cierre. Despues crear un run y firma nuevos del SHA
+final, con los controles del [inicio web supervisado](INICIO_WEB_SUPERVISADO.md).

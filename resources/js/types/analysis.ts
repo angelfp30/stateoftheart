@@ -35,6 +35,7 @@ export interface AnalysisSummary {
     project_id: number;
     status: string;
     created_at: string;
+    web_requested_at?: string | null;
     preparation_status?: string | null;
     processing_status?: string | null;
     started_at?: string | null;

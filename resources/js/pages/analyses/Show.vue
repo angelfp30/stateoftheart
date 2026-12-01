@@ -28,8 +28,10 @@ const form = useForm({});
 const active = computed(
     () =>
         ['queued', 'running'].includes(props.analysis.status) &&
-        props.analysis.processing_status !== null &&
-        ['waiting', 'active'].includes(props.analysis.processing_status ?? ''),
+        (props.analysis.web_requested_at != null ||
+            ['waiting', 'active'].includes(
+                props.analysis.processing_status ?? '',
+            )),
 );
 const { start, stop } = usePoll(
     10000,
@@ -156,6 +158,14 @@ const referenceLabels = computed(() => {
                     }}</span
                 >
             </div>
+            <p
+                v-if="analysis.web_requested_at && !analysis.preparation_status"
+                role="status"
+                class="text-sm text-muted-foreground"
+            >
+                Solicitud registrada. Esperando al servicio de ejecución
+                autorizado.
+            </p>
             <dl class="grid gap-3 text-sm sm:grid-cols-3">
                 <div>
                     <dt class="text-muted-foreground">
