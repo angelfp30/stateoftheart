@@ -24,6 +24,17 @@ Actualizado: 1 de diciembre de 2026. Correccion local focalizada sobre f344024.
   sin productos. Pint, PHPStan7 y formato correctos. CI funcional/Linux y frontend
   exacto se exigiran tras publicacion autorizada.
 
+## Cierre administrativo run3 en revision
+
+- [Procedimiento especifico](CIERRE_ADMINISTRATIVO_RUN_3.md): permiso expirado,
+  limpieza parcial y una raiz documental pendiente. No aplicar D normal sin B.
+- Intervencion independiente limitada a siete bindings; intentos durables, pacing,
+  presupuesto y ausencia verificada. Importacion conserva ciencia, A, diario e historia;
+  no produce B ni confirma la raiz antigua. El verificador comun habilita nuevo run
+  CLI/web solo con archivo completo verificable y solicitudes administrativas contadas.
+- Base a2e349a aprobo ambos CI segun responsable. Este incremento sigue local:
+  sin publicacion, AWS ni Gemini; requiere sus propios CI funcional/Linux full.
+
 ## Release consolidada
 
 - Correccion publicada: 71beff9bdba3f433eb745cbadd48895d65a93e31, sobre ce3deb72.

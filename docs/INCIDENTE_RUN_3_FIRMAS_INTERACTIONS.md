@@ -101,6 +101,13 @@ limites o ser rechazada legitimamente; no se rebajan esas barreras. Textos que c
 con Authorization: o claves headers siguen rechazados; una eventual excepcion adicional
 requiere evidencia saneada y decision aparte. La simulacion no acredita respuestas reales.
 
+## Expiracion durante limpieza: actualizacion posterior
+
+El responsable confirma que el permiso expiro con cleanup running, sin B y una raiz
+sin cierre. El cierre normal siguiente ya NO aplica al estado actual. Usar exclusivamente
+el [procedimiento administrativo especifico](CIERRE_ADMINISTRATIVO_RUN_3.md), despues de
+revision y acreditacion de su incremento. No renovar el permiso ni repetir cleanup.
+
 ## Cierre normal del run 3 en la release actual
 
 El nucleo existente admite ciencia failed sin lease vivo. No necesita cierre especial.

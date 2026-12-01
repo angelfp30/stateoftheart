@@ -17,16 +17,21 @@ use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
 
-/** Two explicitly approved incidents only. No HTTP, renewed permission, synthetic confirmation or counter refund. */
+/** Three explicitly approved incidents only. No HTTP, renewed permission, synthetic confirmation or counter refund. */
 final class RunOneAdministrativeClosure
 {
     public const CLOSED = 'administratively_closed_run_1';
 
+    use ClosesRunThreeIncident;
+
     public const CLOSED_TWO = 'administratively_closed_run_2';
+
+    public const CLOSED_THREE = 'administratively_closed_run_3';
 
     private const INCIDENTS = [
         1 => ['first' => 1, 'last' => 9, 'closed' => self::CLOSED],
         2 => ['first' => 34, 'last' => 42, 'closed' => self::CLOSED_TWO],
+        3 => ['first' => 0, 'last' => PHP_INT_MAX, 'closed' => self::CLOSED_THREE],
     ];
 
     public function __construct(private readonly ?string $testingDirectory = null)
@@ -42,6 +47,9 @@ final class RunOneAdministrativeClosure
     {
         $this->incident($runId);
         $p = RunFileSearch::query()->findOrFail($runId);
+        if ($runId === 3) {
+            return [...RunThreeClosureEvidence::inspect($p), 'administratively_closed' => $p->error_code === self::CLOSED_THREE, 'archive_verified' => $this->verified($p)];
+        }
 
         return ['run' => $runId, 'provider_project_key' => $p->getAttribute('provider_project_key'),
             'store' => $p->remote_store_name, 'operations_sha256' => $this->history($runId),
@@ -75,6 +83,9 @@ final class RunOneAdministrativeClosure
     /** The archive must remain installed for subsequent cleanup of other runs. */
     public function verified(RunFileSearch $p): bool
     {
+        if ($p->run_id === 3) {
+            return $this->verifiedThree($p);
+        }
         if (! isset(self::INCIDENTS[$p->run_id]) || $p->preparation_status->value !== 'cancelled'
             || $p->getAttribute('error_code') !== self::INCIDENTS[$p->run_id]['closed']) {
             return false;
@@ -221,7 +232,7 @@ final class RunOneAdministrativeClosure
     {
         $this->incident($runId);
         $dir = $this->testingDirectory === null ? '/etc/stateoftheart/incidents/run-'.$runId
-            : ($runId === 1 ? $this->testingDirectory : $this->testingDirectory.'/run-2');
+            : ($runId === 1 ? $this->testingDirectory : $this->testingDirectory.'/run-'.$runId);
         $path = $dir.'/'.$file;
         if (! app()->environment('testing')) {
             foreach (['/etc', '/etc/stateoftheart', '/etc/stateoftheart/incidents', $dir, $path] as $part) {
@@ -241,6 +252,11 @@ final class RunOneAdministrativeClosure
 
     public function close(string $digest, string $confirmation, int $runId = 1): void
     {
+        if ($runId === 3) {
+            $this->closeThree($digest, $confirmation);
+
+            return;
+        }
         $incident = $this->incident($runId);
         $this->need(preg_match('/\A[0-9a-f]{64}\z/', $digest) === 1 && $confirmation === 'CLOSE-RUN-'.$runId.':'.$digest);
         $this->need(hash_equals($digest, hash('sha256', $this->read('closure.json', $runId))));

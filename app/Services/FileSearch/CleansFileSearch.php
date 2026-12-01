@@ -24,7 +24,7 @@ trait CleansFileSearch
         FileSearchSimulation::assertCleanupEnabled();
         $reference = RunFileSearch::query()->findOrFail($runId);
         Gate::forUser($user)->authorize('cleanup', $reference);
-        if (in_array($reference->getAttribute('error_code'), [RunOneAdministrativeClosure::CLOSED, RunOneAdministrativeClosure::CLOSED_TWO], true)) {
+        if (in_array($reference->getAttribute('error_code'), [RunOneAdministrativeClosure::CLOSED, RunOneAdministrativeClosure::CLOSED_TWO, RunOneAdministrativeClosure::CLOSED_THREE], true)) {
             throw new FileSearchCoordinationException('administrative_closure_not_trial_cleanup');
         }
         FileSearchTrial::entry($runId, cleanup: true);

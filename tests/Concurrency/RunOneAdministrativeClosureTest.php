@@ -1,18 +1,23 @@
 <?php
 
+use App\Actions\RequestAuthorizedWebAnalysis;
 use App\Actions\RequestFileSearchPreparation;
 use App\Enums\AnalysisRunStatus;
 use App\Models\AnalysisRun;
 use App\Models\FileSearchOperation;
 use App\Models\RunFileSearch;
 use App\Models\RunScientificProcessing;
+use App\Models\RunStage;
 use App\Services\Analysis\ScientificProfile;
 use App\Services\FileSearch\FileSearchAdmission;
 use App\Services\FileSearch\FileSearchCoordinationException;
 use App\Services\FileSearch\FileSearchTrialWorker;
 use App\Services\FileSearch\RunOneAdministrativeClosure as ClosureService;
+use App\Services\FileSearch\RunThreeClosureEvidence;
 use App\Services\Operations\SupervisedTrialPacket as Packet;
+use App\Services\Operations\SupervisedTrialRuntime;
 use App\Services\Operations\SystemdWorkerBoundary;
+use App\Services\Operations\WebAnalysisApproval;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Artisan;
@@ -115,7 +120,7 @@ beforeEach(function () {
 });
 
 afterEach(function () {
-    foreach ([$this->dir.'/run-2', $this->dir] as $dir) {
+    foreach ([$this->dir.'/web-next', $this->dir.'/run-3', $this->dir.'/run-2', $this->dir] as $dir) {
         if (! is_dir($dir)) {
             continue;
         }
@@ -440,5 +445,278 @@ test('second incident rejects cross-run receipts altered archive signature histo
     $sha = hash_file('sha256', $dir.'/closure.json');
     expect(fn () => $this->service->close($sha, 'CLOSE-RUN-1:'.$sha, 2))->toThrow(RuntimeException::class);
     expect($p->fresh()->preparation_status->value)->toBe('needs_review')->and($p->operations()->count())->toBe(9);
+    Http::assertNothingSent();
+});
+
+function runThreeFixture($test): array
+{
+    closeSyntheticIncident($test);
+    DB::statement("SELECT setval(pg_get_serial_sequence('analysis_runs','id'),2,true)");
+    $project = AnalysisRunFixtures::project(7);
+    $plan = F::plan((int) $project->documents()->sum('size'));
+    file_put_contents($test->dir.'/plan.json', Packet::json($plan));
+    $dir = $test->dir.'/run-3';
+    mkdir($dir);
+    $exit = Artisan::call('file-search:trial-packet', ['project' => $project->id, '--owner' => $project->user_id,
+        '--document' => AnalysisRunFixtures::ids($project), '--key' => (string) Str::uuid(), '--plan' => $test->dir.'/plan.json',
+        '--out' => $dir.'/packet.json', '--release-sha' => RunThreeClosureEvidence::SOURCE, '--fixture' => true]);
+    $test->assertSame(0, $exit, Artisan::output());
+    $packet = Packet::read($dir.'/packet.json');
+    $issued = new DateTimeImmutable('-17000 seconds');
+    $packet['created_at'] = $issued->modify('-1 second')->format('Y-m-d\TH:i:s.u\Z');
+    $packet['manifest']['issued_at'] = $issued->format('Y-m-d\TH:i:s.u\Z');
+    $packet['manifest']['expires_at'] = $issued->modify('+15000 seconds')->format('Y-m-d\TH:i:s.u\Z');
+    [$private, $public, $password] = F::keys();
+    $payload = ['purpose' => 'file-search-fictitious-v1', 'manifest' => $packet['manifest']];
+    openssl_sign(Packet::json($payload), $signature, openssl_pkey_get_private($private, $password), OPENSSL_ALGO_SHA256);
+    $envelope = [...$payload, 'signature' => base64_encode($signature)];
+    file_put_contents($dir.'/packet.json', Packet::json($packet));
+    file_put_contents($dir.'/approved.json', Packet::json($envelope));
+    file_put_contents($dir.'/authority.pub', $public);
+    $auth = hash('sha256', Packet::json($envelope));
+    $run = AnalysisRun::query()->findOrFail(3);
+    config(['file_search.provider_project_key' => $plan['provider_project_key'], 'file_search.operational_policy' => $plan['policy']]);
+    $p = app(RequestFileSearchPreparation::class)->handle($project->user, $run);
+    $p->forceFill(['preparation_status' => 'preparing', 'remote_store_name' => 'fileSearchStores/three'])->save();
+    $documents = $p->documents()->orderBy('run_document_id')->get();
+    foreach ($documents as $i => $d) {
+        // Historical fixture seed; product transition guards remain unchanged.
+        DB::table('run_file_search_documents')->where('run_document_id', $d->run_document_id)->update(['status' => 'active', 'remote_store_name' => $p->remote_store_name,
+            'remote_document_name' => $p->remote_store_name.'/documents/doc-'.$i,
+            'remote_operation_name' => $p->remote_store_name.'/upload/operations/op-'.$i,
+            'provider_state' => 'STATE_ACTIVE', 'active_at' => DB::raw('clock_timestamp()'), 'updated_at' => DB::raw('clock_timestamp()')]);
+    }
+    DB::table('run_file_search')->where('run_id', 3)->update(['preparation_status' => 'ready', 'ready_at' => DB::raw('clock_timestamp()'), 'updated_at' => DB::raw('clock_timestamp()')]);
+    $p->refresh();
+    $aEvidence = ['cut' => 'A', 'manifest' => $packet['manifest'], 'store' => $p->remote_store_name, 'authorization_sha256' => $auth];
+    $cut = Packet::json(['sha256' => hash('sha256', Packet::json($aEvidence)), 'evidence' => $aEvidence]);
+    Storage::disk('local')->put('private/file-search-trials/3/cut-A.json', $cut);
+    file_put_contents($dir.'/cut-A.json', $cut);
+    DB::table('run_file_search')->where('run_id', 3)->update(['preparation_status' => 'cancelled', 'cleanup_status' => 'running', 'next_action_at' => now()->subMinute()]);
+    DB::table('run_file_search_documents')->where('run_document_id', $documents->first()->run_document_id)->update(['status' => 'deleted', 'deleted_at' => DB::raw('clock_timestamp()'), 'updated_at' => DB::raw('clock_timestamp()')]);
+    DB::beginTransaction();
+    $used = [];
+    foreach (['create_store', 'get_document', 'delete_document', 'get_document'] as $i => $kind) {
+        $documentId = $i === 0 ? null : $documents->first()->run_document_id;
+        $base = ['run_id' => 3, 'run_document_id' => $documentId, 'subject_key' => $documentId === null ? 'store' : 'document:'.$documentId,
+            'kind' => $kind, 'remote_store_name' => $p->remote_store_name, 'request_fingerprint' => hash('sha256', 'run3-original-'.$i)];
+        $root = (new FileSearchOperation)->forceFill([...$base, 'event_key' => (string) Str::uuid(), 'state' => 'prepared']);
+        $root->save();
+        foreach (['dispatched', 'confirmed'] as $state) {
+            (new FileSearchOperation)->forceFill([...$base, 'event_key' => (string) Str::uuid(), 'state' => $state, 'intent_id' => $root->id,
+                'http_status' => $state === 'confirmed' ? ($i === 3 ? 404 : 200) : null])->save();
+        }
+        if ($i === 0) {
+            $preparationRootId = $root->id;
+        }
+        $used[$root->id] = $i === 0 ? 'preparation' : 'cleanup';
+    }
+    // Authentic new evidence: one cleanup root has no terminal observation. Preserve it.
+    $pending = (new FileSearchOperation)->forceFill(['run_id' => 3, 'run_document_id' => $documents[1]->run_document_id,
+        'subject_key' => 'document:'.$documents[1]->run_document_id, 'kind' => 'delete_document', 'state' => 'prepared',
+        'event_key' => (string) Str::uuid(), 'remote_store_name' => $p->remote_store_name,
+        'remote_resource_name' => $documents[1]->fresh()->remote_document_name, 'request_fingerprint' => hash('sha256', 'unresolved-run3')]);
+    $pending->save();
+    (new FileSearchOperation)->forceFill([...array_diff_key($pending->getAttributes(), ['id' => true]), 'event_key' => (string) Str::uuid(),
+        'intent_id' => $pending->id, 'state' => 'dispatched'])->save();
+    $used[$pending->id] = 'cleanup';
+    DB::commit();
+    $aEvidence['journal'] = [['id' => $preparationRootId]];
+    $aEvidence['used'] = [$preparationRootId => 'preparation'];
+    $cut = Packet::json(['sha256' => hash('sha256', Packet::json($aEvidence)), 'evidence' => $aEvidence]);
+    Storage::disk('local')->put('private/file-search-trials/3/cut-A.json', $cut);
+    file_put_contents($dir.'/cut-A.json', $cut);
+    // Scientific charge is bound to its actual synthetic stage after creation below.
+    $journal = Packet::json(['authorization' => $auth, 'sequence' => 0, 'phase' => 'preparation', 'used' => [], 'last_end' => null])."\n"
+        .Packet::json(['authorization' => $auth, 'sequence' => 1, 'phase' => 'cleanup_only', 'used' => $used, 'last_end' => null])."\n";
+    file_put_contents($dir.'/state.jsonl', $journal);
+    $run->transitionTo(AnalysisRunStatus::Failed, 'sensitive_payload_rejected');
+    $run->save();
+    $snapshot = [...ScientificProfile::providerSnapshot(7, 'http_fake'), 'authorization_ref' => $auth];
+    $science = (new RunScientificProcessing)->forceFill(['run_id' => 3, 'requested_by_user_id' => $project->user_id,
+        'snapshot' => $snapshot, 'fingerprint' => hash('sha256', Packet::json($snapshot)), 'status' => 'failed',
+        'requests_reserved' => 1, 'output_tokens_reserved' => 2048, 'generation' => 2, 'input_bytes' => 965,
+        'error_code' => 'sensitive_payload_rejected']);
+    $science->save();
+    foreach (range(1, 19) as $i) {
+        (new RunStage)->forceFill(['run_id' => 3, 'run_document_id' => $i <= 14 ? $documents[intdiv($i - 1, 2)]->run_document_id : null,
+            'stage' => $i <= 14 ? ($i % 2 ? 'F2.4' : 'P1') : ['P2', 'P3', 'P4', 'P5', 'P6'][$i - 15],
+            'position' => $i, 'state' => $i === 1 ? 'failed' : 'pending', 'http_status' => $i === 1 ? 200 : null,
+            'deliveries' => $i === 1 ? 1 : 0, 'request_sha256' => $i === 1 ? hash('sha256', '{}') : null, 'error_code' => $i === 1 ? 'sensitive_payload_rejected' : null])->save();
+    }
+    $failedStage = RunStage::where('run_id', 3)->where('state', 'failed')->firstOrFail();
+    $used['science:'.$failedStage->id] = ['request_sha256' => $failedStage->request_sha256, 'generation' => 2, 'lease_token' => (string) Str::uuid(), 'operator' => $packet['manifest']['operator']];
+    $journal = Packet::json(['authorization' => $auth, 'sequence' => 0, 'phase' => 'preparation', 'used' => [], 'last_end' => null])."\n"
+        .Packet::json(['authorization' => $auth, 'sequence' => 1, 'phase' => 'cleanup_only', 'used' => $used, 'last_end' => null])."\n";
+    file_put_contents($dir.'/state.jsonl', $journal);
+    $inspect = RunThreeClosureEvidence::inspect($p->fresh());
+    file_put_contents($dir.'/inspect.json', Packet::json($inspect));
+    $start = new DateTimeImmutable('-1000 seconds');
+    // Make the synthetic observation precede this retrospective administrative session.
+    $inspect['observed_at'] = $start->modify('-1 second')->format('c');
+    file_put_contents($dir.'/inspect.json', Packet::json($inspect));
+    $approval = ['run' => 3, 'snapshot_sha256' => hash('sha256', Packet::json($inspect)), 'actor' => 'synthetic_admin',
+        'max_requests' => 26, 'issued_at' => $start->format('c'), 'expires_at' => $start->modify('+1800 seconds')->format('c'),
+        'consent' => 'DELETE-RUN-3:'.hash('sha256', Packet::json($inspect)).':26'];
+    file_put_contents($dir.'/authorization.json', Packet::json($approval));
+    $receipt = ['version' => 1, 'run' => 3, 'snapshot_sha256' => hash('sha256', Packet::json($inspect)),
+        'journal_sha256' => hash('sha256', $journal), 'authorization_sha256' => hash('sha256', Packet::json($approval)), 'steps' => []];
+    $send = function ($kind, $resource, $statuses) use (&$receipt, $inspect, $start, $dir): array {
+        $i = count($receipt['steps']);
+        $status = $statuses[0];
+        $body = [];
+        $live = array_values(array_filter($inspect['documents'], fn ($d) => $d['status'] !== 'deleted'));
+        $remote = fn ($d) => ['name' => $d['name'], 'displayName' => $d['display_name'], 'sizeBytes' => (string) $d['size_bytes'], 'mimeType' => 'application/pdf', 'state' => 'STATE_ACTIVE'];
+        if ($kind === 'LIST') {
+            $body = ['documents' => $i === 1 ? array_map($remote, $live) : []];
+        } elseif ($kind === 'GET' && $resource === $inspect['store'] && $i === 0) {
+            $body = ['name' => $resource];
+        } elseif ($kind === 'GET' && $resource !== $inspect['store'] && ! ($statuses === [404])) {
+            $document = collect($inspect['documents'])->firstWhere('name', $resource);
+            $status = $document['status'] === 'deleted' ? 404 : 200;
+            $body = $status === 200 ? $remote($document) : [];
+        }
+        if ($statuses === [404]) {
+            $status = 404;
+        }
+        if ($status === 404) {
+            $body = ['error' => ['code' => 404, 'status' => 'NOT_FOUND']];
+        }
+        $at = $start->modify('+'.($i * 21).' seconds')->format('c');
+        $attempt = ['index' => $i, 'kind' => $kind, 'resource' => $resource, 'at' => $at];
+        $step = ['kind' => $kind, 'resource' => $resource, 'status' => $status, 'at' => $at, 'ended_at' => $at,
+            'response_sha256' => hash('sha256', Packet::json($body)), 'response_bytes' => strlen(Packet::json($body)),
+            'evidence_sha256' => hash('sha256', Packet::json($body))];
+        foreach (['attempt' => $attempt, 'http' => $step, 'result' => array_diff_key($step, ['evidence_sha256' => true]), 'evidence' => $body] as $prefix => $data) {
+            file_put_contents($dir.'/'.$prefix.'-'.$i.'.json', Packet::json($data));
+        }
+        $receipt['steps'][] = $step;
+
+        return ['status' => $status, 'body' => $body];
+    };
+    RunThreeClosureEvidence::walk($inspect, $send);
+    file_put_contents($dir.'/closure.json', Packet::json($receipt));
+
+    return [$p->fresh(), $receipt, $dir];
+}
+
+test('run3 expired partial cleanup closes with all original rows science A and diary unchanged and new requests charged', function () {
+    Storage::fake('scientific_products');
+    Storage::fake('local');
+    [$p, $receipt, $dir] = runThreeFixture($this);
+    $before = RunThreeClosureEvidence::inspect($p)['canonical'];
+    $originalPreparation = $p->getRawOriginal();
+    $journal = file_get_contents($dir.'/state.jsonl');
+    $headroom = RunThreeClosureEvidence::inspect($p)['shared_remaining'];
+    DB::table('file_search_provider_controls')->where('provider_project_key', $p->provider_project_key)
+        ->update(['next_request_at' => DB::raw("clock_timestamp()+interval '120 seconds'")]);
+    $priorPacing = $p->providerControl()->firstOrFail()->getRawOriginal('next_request_at');
+    $sha = hash_file('sha256', $dir.'/closure.json');
+    $this->service->close($sha, 'CLOSE-RUN-3:'.$sha, 3);
+    $after = RunThreeClosureEvidence::inspect($p->fresh());
+    expect($p->providerControl()->firstOrFail()->getRawOriginal('next_request_at'))->toBe($priorPacing);
+    expect($after['shared_remaining'])->toBe($headroom - 24)
+        ->and($after['historical_unresolved'])->toHaveCount(1)
+        ->and($after['historical_unresolved'][0]['last_state'])->toBe('dispatched');
+    expect(array_diff_key($p->fresh()->getRawOriginal(), ['error_code' => true]))
+        ->toBe(array_diff_key($originalPreparation, ['error_code' => true]));
+    expect($p->fresh()->error_code)->toBe(ClosureService::CLOSED_THREE)
+        ->and($this->service->verified($p->fresh()))->toBeTrue()
+        ->and(RunThreeClosureEvidence::inspect($p->fresh())['canonical'])->toBe($before)
+        ->and(file_get_contents($dir.'/state.jsonl'))->toBe($journal)
+        ->and($p->fresh()->cleanup_status->value)->toBe('running')->and($p->fresh()->cleaned_at)->toBeNull()
+        ->and($p->fresh()->run->status->value)->toBe('failed')
+        ->and(count($receipt['steps']))->toBe(24)
+        ->and($p->operations()->count())->toBe($before['operation_rows'] + 72);
+    $this->service->close($sha, 'CLOSE-RUN-3:'.$sha, 3);
+    expect($p->operations()->count())->toBe($before['operation_rows'] + 72);
+    file_put_contents($dir.'/evidence-23.json', '{}');
+    expect($this->service->verified($p->fresh()))->toBeFalse();
+    Http::assertNothingSent();
+});
+
+test('run3 rejects incomplete changed contradictory or overbudget administrative evidence without mutation', function (string $fault) {
+    Storage::fake('scientific_products');
+    Storage::fake('local');
+    [$p, $receipt, $dir] = runThreeFixture($this);
+    $original = $p->getRawOriginal();
+    if ($fault === 'history') {
+        DB::table('file_search_operations')->where('run_id', 3)->whereNull('intent_id')->update(['error_code' => 'synthetic_changed']);
+    } elseif ($fault === 'science') {
+        RunScientificProcessing::where('run_id', 3)->update(['input_bytes' => 966]);
+    } elseif ($fault === 'journal') {
+        file_put_contents($dir.'/state.jsonl', "\n", FILE_APPEND);
+    } elseif ($fault === 'A') {
+        file_put_contents($dir.'/cut-A.json', '{}');
+    } elseif ($fault === 'evidence') {
+        file_put_contents($dir.'/evidence-23.json', '{}');
+    } elseif ($fault === 'budget') {
+        $approval = json_decode(file_get_contents($dir.'/authorization.json'), true);
+        $approval['max_requests'] = 1;
+        $approval['consent'] = 'DELETE-RUN-3:'.$approval['snapshot_sha256'].':1';
+        file_put_contents($dir.'/authorization.json', Packet::json($approval));
+        $receipt['authorization_sha256'] = hash_file('sha256', $dir.'/authorization.json');
+        file_put_contents($dir.'/closure.json', Packet::json($receipt));
+    } else {
+        $receipt['steps'][0]['status'] = $fault === 'status' ? 403 : 200;
+        if ($fault === 'missing') {
+            array_pop($receipt['steps']);
+        }
+        if ($fault === 'foreign') {
+            $receipt['steps'][0]['resource'] = 'fileSearchStores/foreign';
+        }
+        if ($fault === 'pacing') {
+            $receipt['steps'][1]['at'] = $receipt['steps'][0]['at'];
+        }
+        file_put_contents($dir.'/closure.json', Packet::json($receipt));
+    }
+    $sha = hash_file('sha256', $dir.'/closure.json');
+    expect(fn () => $this->service->close($sha, 'CLOSE-RUN-3:'.$sha, 3))->toThrow(RuntimeException::class);
+    expect($p->fresh()->getRawOriginal())->toBe($original);
+    Http::assertNothingSent();
+})->with(['history', 'science', 'journal', 'A', 'evidence', 'budget', 'status', 'missing', 'foreign', 'pacing']);
+
+test('verified run3 archive permits a fresh signed web request and tampering blocks admission without replay', function () {
+    Storage::fake('scientific_products');
+    Storage::fake('local');
+    [$p, , $dir] = runThreeFixture($this);
+    $sha = hash_file('sha256', $dir.'/closure.json');
+    $this->service->close($sha, 'CLOSE-RUN-3:'.$sha, 3);
+    $project = $p->run->project;
+    $next = $this->dir.'/next-packet.json';
+    $this->assertSame(0, Artisan::call('file-search:trial-packet', ['project' => $project->id, '--owner' => $project->user_id,
+        '--document' => AnalysisRunFixtures::ids($project), '--key' => (string) Str::uuid(), '--plan' => $this->dir.'/plan.json',
+        '--out' => $next, '--release-sha' => str_repeat('b', 40), '--fixture' => true]), Artisan::output());
+    $packet = Packet::read($next);
+    [$private, $public, $password] = F::keys();
+    $envelope = Packet::sign($packet, $private, $password, $public, F::approval($packet), true);
+    $web = $this->dir.'/web-next';
+    mkdir($web);
+    $auth = hash('sha256', Packet::json($envelope));
+    foreach (['packet.json' => Packet::json($packet), 'approved.json' => Packet::json($envelope),
+        'approved.sha256' => $auth, 'authority.pub' => $public, 'web-start.json' => Packet::json(['version' => 1,
+            'enabled' => true, 'release_sha' => str_repeat('b', 40), 'run_id' => $packet['manifest']['run_id'], 'authorization_sha256' => $auth])] as $name => $bytes) {
+        file_put_contents($web.'/'.$name, $bytes);
+    }
+    app()->instance(WebAnalysisApproval::class,
+        WebAnalysisApproval::forTesting($web, hash('sha256', $public)));
+    SupervisedTrialRuntime::closeDefaults();
+    Bus::fake(); // Ignore fixture setup; the web request itself must dispatch nothing.
+    $action = app(RequestAuthorizedWebAnalysis::class);
+    $proof = file_get_contents($dir.'/evidence-23.json');
+    $before = AnalysisRun::count();
+    file_put_contents($dir.'/evidence-23.json', '{}');
+    expect(fn () => $action->handle($project->user, $project, AnalysisRunFixtures::ids($project)))
+        ->toThrow(RuntimeException::class, 'web_analysis_unavailable');
+    expect(AnalysisRun::count())->toBe($before);
+    file_put_contents($dir.'/evidence-23.json', $proof);
+    $started = $action->handle($project->user, $project, AnalysisRunFixtures::ids($project));
+    expect($started->id)->toBe($packet['manifest']['run_id'])->not->toBe(3)
+        ->and($started->fresh()->web_requested_at)->not->toBeNull()
+        ->and($started->fileSearch)->toBeNull();
+    // An already accepted durable click remains idempotent under the existing web contract.
+    expect($action->handle($project->user, $project, AnalysisRunFixtures::ids($project))->id)->toBe($started->id);
+    Bus::assertNothingDispatched();
+    expect($p->fresh()->run->status->value)->toBe('failed');
     Http::assertNothingSent();
 });
