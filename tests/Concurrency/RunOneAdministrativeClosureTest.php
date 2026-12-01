@@ -35,6 +35,12 @@ use Tests\TestCase;
 pest()->extend(TestCase::class)->use(DatabaseMigrations::class);
 
 beforeEach(function () {
+    // Match CI: timezone-less query-builder bindings must not mask invalid fixture dates.
+    DB::statement("SET TIME ZONE 'UTC'");
+    $shape = DB::selectOne("SELECT convalidated, pg_get_constraintdef(oid) AS definition FROM pg_constraint
+        WHERE conrelid='run_file_search'::regclass AND conname='rfs_operational_shape'");
+    expect($shape?->convalidated)->toBeTrue()
+        ->and($shape?->definition)->toContain('next_action_at >= requested_at', 'requested_at >= created_at', 'requested_at <= updated_at');
     Http::preventStrayRequests();
     Http::fake();
     Bus::fake();
@@ -492,7 +498,10 @@ function runThreeFixture($test): array
     $cut = Packet::json(['sha256' => hash('sha256', Packet::json($aEvidence)), 'evidence' => $aEvidence]);
     Storage::disk('local')->put('private/file-search-trials/3/cut-A.json', $cut);
     file_put_contents($dir.'/cut-A.json', $cut);
-    DB::table('run_file_search')->where('run_id', 3)->update(['preparation_status' => 'cancelled', 'cleanup_status' => 'running', 'next_action_at' => now()->subMinute()]);
+    // Already due, but never before the preparation request; no timezone-less Carbon binding.
+    DB::table('run_file_search')->where('run_id', 3)->update(['preparation_status' => 'cancelled', 'cleanup_status' => 'running', 'next_action_at' => DB::raw('requested_at')]);
+    expect(DB::table('run_file_search')->where('run_id', 3)
+        ->selectRaw('next_action_at >= requested_at AND next_action_at <= clock_timestamp() AS valid_due')->value('valid_due'))->toBeTrue();
     DB::table('run_file_search_documents')->where('run_document_id', $documents->first()->run_document_id)->update(['status' => 'deleted', 'deleted_at' => DB::raw('clock_timestamp()'), 'updated_at' => DB::raw('clock_timestamp()')]);
     DB::beginTransaction();
     $used = [];
