@@ -3,6 +3,7 @@
 use App\Actions\RequestFileSearchPreparation;
 use App\Actions\RequestScientificProcessing;
 use App\Enums\AnalysisRunStatus;
+use App\Jobs\AdvanceFileSearchPreparation;
 use App\Jobs\AdvanceScientificProcessing;
 use App\Models\RunScientificProcessing;
 use App\Models\RunStage;
@@ -18,6 +19,7 @@ use App\Services\FileSearch\FileSearchProviderLock;
 use App\Services\FileSearch\FileSearchTrial;
 use App\Services\FileSearch\FileSearchTrialAuthorization;
 use App\Services\FileSearch\FileSearchTrialWorker;
+use App\Services\FileSearch\LocalPreparationWork;
 use App\Services\Products\ScientificProducts;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
@@ -420,3 +422,37 @@ test('native queue exhaustion preserves sending generation and recovery fences w
         expect(array_filter(app(FileSearchTrial::class)->evidence($run->id)['used'], 'is_array'))->toHaveCount(1);
     });
 })->with([false, true]);
+
+test('seven document signed integrated corpus with provisional uploads reaches C6 then exact cleanup without finalize replay', function () {
+    [$run, $authorization] = integratedInput(documentCount: 7);
+    app(FileSearchTrialWorker::class)->within($authorization, 'synthetic-operator', function () use ($run) {
+        $p = app(RequestFileSearchPreparation::class)->handle($run->project->user, $run);
+        $profile = app(FileSearchTrial::class)->scientificProfile();
+        app(RequestScientificProcessing::class)->handle($run->project->user, $run, $profile['model'], $profile);
+        $provider = new FileSearchTrialFakeProvider($run->id, provisionalUploads: true);
+        Http::fake(['https://generativelanguage.googleapis.com/*' => $provider(...)]);
+        for ($i = 0; $i < 38 && $p->fresh()->preparation_status->value !== 'ready'; $i++) {
+            integratedDue($run);
+            (new AdvanceFileSearchPreparation($run->id))->handle(app(LocalPreparationWork::class));
+        }
+        expect($p->fresh()->preparation_status->value)->toBe('ready')->and($p->documents()->where('status', 'active')->count())->toBe(7);
+        $a = Storage::disk('local')->get('private/file-search-trials/'.$run->id.'/cut-A.json');
+        expect(json_decode($a, true)['evidence']['bindings'])->toHaveCount(7);
+        $operations = $p->operations();
+        expect((clone $operations)->where('kind', 'finish_upload')->where('state', 'dispatched')->count())->toBe(7)
+            ->and((clone $operations)->where('kind', 'get_operation')->where('state', 'dispatched')->count())->toBe(21)
+            ->and((clone $operations)->where('kind', 'get_document')->where('state', 'dispatched')->count())->toBe(7);
+        expect(array_filter(app(FileSearchTrial::class)->evidence($run->id)['used'], fn ($v) => $v === 'preparation'))->toHaveCount(45);
+        app(FileSearchTrial::class)->stopScience($run->id);
+        for ($i = 0; $i < 25; $i++) {
+            integratedDue($run);
+            app(FileSearchAdmission::class)->cleanup($run->project->user, $run->id, $i !== 0, true);
+        }
+        $b = json_decode(Storage::disk('local')->get('private/file-search-trials/'.$run->id.'/cut-B.json'), true);
+        expect($b['evidence']['phase'])->toBe('revoked')->and($b['evidence']['cleanup_status'])->toBe('completed')
+            ->and($b['evidence']['previous_sha256'])->toBe(json_decode($a, true)['sha256']);
+        expect(array_filter($b['evidence']['used'], fn ($v) => $v === 'cleanup'))->toHaveCount(25);
+        expect(Storage::disk('local')->get('private/file-search-trials/'.$run->id.'/cut-A.json'))->toBe($a);
+        Http::assertSentCount(70);
+    });
+});

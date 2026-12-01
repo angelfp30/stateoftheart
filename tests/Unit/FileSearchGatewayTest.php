@@ -467,3 +467,52 @@ test('malformed remote pages redact accepted pagination tokens from messages and
         ini_set('zend.exception_string_param_max_len', $previousLength);
     }
 })->with(['stores' => false, 'documents' => true]);
+
+test('observed upload fixture preserves provisional identities and exact official GET route without completion', function (bool $finalize) {
+    $payload = json_decode(file_get_contents(__DIR__.'/../Fixtures/file-search/upload-operation-done-absent.json'), true, 32, JSON_THROW_ON_ERROR);
+    $store = $payload['response']['parent'];
+    expect(strlen($payload['name']))->toBe(116)->and(strlen($payload['response']['documentName']))->toBe(108);
+    Http::fake(fn ($request) => $request->hasHeader('X-Goog-Upload-Protocol')
+        ? Http::response('', 200, ['X-Goog-Upload-URL' => f23bUrl($store)])
+        : Http::response($payload, 200, ['X-Goog-Upload-Status' => 'final']));
+    $gateway = new FileSearchGateway;
+    $pdf = f23bPdf();
+    try {
+        $operation = $finalize
+            ? $gateway->finishUpload($gateway->startUpload($store, fstat($pdf)['size'], 'synthetic-document'), $pdf)
+            : $gateway->getOperation($store, $payload['name']);
+        expect($operation->name)->toBe($payload['name'])->and($operation->documentName)->toBe($payload['response']['documentName'])
+            ->and($operation->done)->toBeFalse()->and($operation->donePresent)->toBeFalse()->and($operation->errorCode)->toBeNull();
+        if (! $finalize) {
+            Http::assertSent(fn (Request $request) => $request->method() === 'GET'
+                && $request->url() === 'https://generativelanguage.googleapis.com/v1beta/'.$payload['name']);
+        } else {
+            rewind($pdf);
+            f23bFailure(fn () => $gateway->finishUpload(new UploadSession(f23bUrl($store), $store, fstat($pdf)['size'], new stdClass), $pdf), FileSearchFailure::Validation);
+        }
+        Http::assertSentCount($finalize ? 2 : 1);
+    } finally {
+        fclose($pdf);
+    }
+})->with([false, true]);
+
+test('observed upload exception rejects explicit done contradictions malformed results and foreign identities', function (array $changes) {
+    $payload = ['name' => 'fileSearchStores/own/upload/operations/op',
+        'response' => ['parent' => 'fileSearchStores/own', 'documentName' => 'fileSearchStores/own/documents/doc']];
+    Http::fake(['*' => Http::response(array_replace($payload, $changes))]);
+    f23bFailure(fn () => (new FileSearchGateway)->getOperation('fileSearchStores/own', $payload['name']), FileSearchFailure::MalformedResponse);
+})->with([
+    'explicit null' => [['done' => null]], 'explicit false' => [['done' => false]],
+    'string' => [['done' => 'true']], 'integer' => [['done' => 1]],
+    'null error is present' => [['error' => null]], 'both results' => [['error' => ['code' => 8]]],
+    'foreign operation' => [['name' => 'fileSearchStores/other/upload/operations/op']],
+    'changed operation' => [['name' => 'fileSearchStores/own/upload/operations/other']],
+    'ordinary route' => [['name' => 'fileSearchStores/own/operations/op']],
+    'foreign parent' => [['response' => ['parent' => 'fileSearchStores/other', 'documentName' => 'fileSearchStores/own/documents/doc']]],
+    'foreign document' => [['response' => ['parent' => 'fileSearchStores/own', 'documentName' => 'fileSearchStores/other/documents/doc']]],
+    'parent required' => [['response' => ['documentName' => 'fileSearchStores/own/documents/doc']]],
+    'null parent' => [['response' => ['parent' => null, 'documentName' => 'fileSearchStores/own/documents/doc']]],
+    'bare document' => [['response' => ['parent' => 'fileSearchStores/own', 'documentName' => 'doc']]],
+    'null response' => [['response' => null]], 'array response' => [['response' => []]],
+    'scalar response' => [['response' => 'bad']], 'empty response' => [['response' => (object) []]],
+]);

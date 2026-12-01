@@ -44,7 +44,7 @@ function integratedConfigure(): void
     app(FileSearchDocumentClock::class)->now();
 }
 
-function integratedInput(?Closure $change = null): array
+function integratedInput(?Closure $change = null, int $documentCount = 5): array
 {
     $project = Project::factory()->create(['research_topic' => 'Resultados declarados de retroalimentación en programación']);
     // Existing technical fixtures only; do not read private evaluation expectations.
@@ -54,6 +54,9 @@ function integratedInput(?Closure $change = null): array
         $samples = P1Fixtures::samples();
     } finally {
         putenv($previous === false ? 'EVIDENCE_CORPUS_PATH' : 'EVIDENCE_CORPUS_PATH='.$previous);
+    }
+    for ($i = count($samples) + 1; $i <= $documentCount; $i++) {
+        $samples['synthetic-extra-'.$i] = ['bytes' => reset($samples)['bytes']."\n% synthetic-extra-".$i."\n"];
     }
     foreach ($samples as $name => $sample) {
         $path = 'projects/'.$project->id.'/'.Str::uuid().'.pdf';
@@ -71,8 +74,8 @@ function integratedInput(?Closure $change = null): array
         'profile' => $run->configuration_snapshot['indexing_profile'], 'policy' => $policy,
         'documents' => $run->runDocuments()->orderBy('position')->get()->map(fn ($d) => $d->only(['id', 'document_id', 'position', 'size_snapshot', 'sha256_snapshot']))->all(),
         'issued_at' => $issued->format('Y-m-d\TH:i:s.u\Z'), 'expires_at' => $issued->addSeconds(15000)->format('Y-m-d\TH:i:s.u\Z'),
-        'version' => 2, 'scientific_profile' => ScientificProfile::providerSnapshot(5),
-        'budgets' => ['preparation' => 86, 'science' => 15, 'cleanup' => 40, 'total' => 141],
+        'version' => 2, 'scientific_profile' => ScientificProfile::providerSnapshot($documentCount),
+        'budgets' => ['preparation' => 86, 'science' => 2 * $documentCount + 5, 'cleanup' => 40, 'total' => 131 + 2 * $documentCount],
         'windows' => ['preparation' => 7200, 'science' => 3600, 'cleanup' => 4200],
         'operations' => ['prepare', 'F2.4', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'cleanup'],
         'local_input' => ['bytes_per_request' => 375000, 'estimated_tokens_per_request' => 125000]];

@@ -771,3 +771,108 @@ test('historical document continuation uses database delivery without losing sub
     Http::assertSentCount(2);
     Carbon::setTestNow(null);
 })->with(['exact second' => 0, 'fractional second' => 900000]);
+
+test('provisional upload identities survive successive pending GETs until explicit completion then document activation', function () {
+    $p = c4Preparation();
+    $polls = 0;
+    c4Fake(function ($kind, $request, $id) use (&$polls) {
+        $store = 'fileSearchStores/synthetic-c4';
+        $name = $store.'/upload/operations/op-'.$id;
+        $response = ['parent' => $store, 'documentName' => $store.'/documents/doc-'.$id];
+        if ($kind === 'finish_upload') {
+            return Http::response(['name' => $name, 'response' => $response], 200, ['X-Goog-Upload-Status' => 'final']);
+        }
+        if ($kind === 'get_operation') {
+            expect($request->url())->toBe('https://generativelanguage.googleapis.com/v1beta/'.$name);
+            expect(FileSearchOperation::whereNull('intent_id')->where('kind', $kind)->latest('id')->firstOrFail()->remote_resource_name)->toBe($name);
+            $polls++;
+
+            return Http::response(['name' => $name, ...match ($polls) {
+                1 => ['response' => $response], 2 => [], 3 => ['done' => false],
+                default => ['done' => true, 'response' => $response],
+            }]);
+        }
+
+        return null;
+    });
+    for ($i = 0; $i < 5; $i++) {
+        c4Due($p);
+        c4Job($p);
+        $doc = $p->documents()->whereNotNull('remote_operation_name')->firstOrFail();
+        expect($doc->remote_document_name)->toBe('fileSearchStores/synthetic-c4/documents/doc-'.$doc->run_document_id)
+            ->and($doc->status->value)->toBe('indexing')->and($doc->active_at)->toBeNull()->and($doc->provider_state)->toBeNull();
+        expect($doc->operations()->where('kind', 'finish_upload')->where('state', 'confirmed')->exists())->toBe($i === 4);
+        expect($doc->operations()->where('kind', 'get_document')->exists())->toBeFalse();
+    }
+    c4Due($p);
+    c4Job($p);
+    expect($doc->fresh()->status->value)->toBe('active')->and($polls)->toBe(4);
+    expect($doc->operations()->where('kind', 'finish_upload')->where('state', 'dispatched')->count())->toBe(1);
+    Http::assertSentCount(7);
+});
+
+test('provisional upload identity conflict preserves original binding and never repeats finalize', function (string $conflict, bool $done) {
+    $p = c4Preparation();
+    c4Fake(function ($kind, $request, $id) use ($conflict, $done) {
+        $store = 'fileSearchStores/synthetic-c4';
+        if (! in_array($kind, ['finish_upload', 'get_operation'], true)) {
+            return null;
+        }
+        $payload = ['name' => $store.'/upload/operations/op-'.$id,
+            'response' => ['parent' => $store, 'documentName' => $store.'/documents/doc-'.$id]];
+        if ($kind === 'get_operation') {
+            if ($conflict === 'document') {
+                $payload['response']['documentName'] = $store.'/documents/other';
+            } else {
+                $payload['name'] = $store.'/upload/operations/other';
+            }
+            if ($done) {
+                $payload['done'] = true;
+            }
+        }
+
+        return Http::response($payload, 200, ['X-Goog-Upload-Status' => 'final']);
+    });
+    c4Due($p);
+    c4Job($p);
+    $doc = $p->documents()->whereNotNull('remote_operation_name')->firstOrFail();
+    $binding = [$doc->remote_operation_name, $doc->remote_document_name];
+    c4Due($p);
+    c4Job($p);
+    c4Job($p);
+    expect($p->fresh()->preparation_status->value)->toBe('needs_review')
+        ->and([$doc->fresh()->remote_operation_name, $doc->fresh()->remote_document_name])->toBe($binding)
+        ->and($doc->operations()->where('kind', 'finish_upload')->where('state', 'confirmed')->exists())->toBeFalse()
+        ->and($doc->operations()->where('kind', 'finish_upload')->where('state', 'dispatched')->count())->toBe(1);
+    Http::assertSentCount(3);
+})->with(['document', 'operation'])->with([false, true]);
+
+test('provisional upload without explicit completion exhausts polls or deadline without activation or resend', function (bool $deadline) {
+    $p = c4Preparation();
+    c4Fake(function ($kind, $request, $id) {
+        $store = 'fileSearchStores/synthetic-c4';
+        if (! in_array($kind, ['finish_upload', 'get_operation'], true)) {
+            return null;
+        }
+
+        return Http::response(['name' => $store.'/upload/operations/op-'.$id,
+            'response' => ['parent' => $store, 'documentName' => $store.'/documents/doc-'.$id]], 200, ['X-Goog-Upload-Status' => 'final']);
+    });
+    c4Due($p);
+    c4Job($p);
+    $doc = $p->documents()->whereNotNull('remote_operation_name')->firstOrFail();
+    if ($deadline) {
+        app(FileSearchDocumentClock::class)->elapsed += 301;
+    }
+    for ($i = 0; $i < 14; $i++) {
+        c4Due($p);
+        c4Job($p);
+    }
+    expect($p->fresh()->preparation_status->value)->toBe('needs_review')
+        ->and($doc->fresh()->active_at)->toBeNull()->and($doc->fresh()->remote_document_name)->not->toBeNull()
+        ->and($doc->operations()->where('kind', 'finish_upload')->where('state', 'dispatched')->count())->toBe(1)
+        ->and($doc->operations()->where('kind', 'finish_upload')->where('state', 'confirmed')->exists())->toBeFalse()
+        ->and($doc->operations()->where('kind', 'get_document')->exists())->toBeFalse()
+        ->and($doc->operations()->where('kind', 'get_operation')->where('state', 'dispatched')->count())->toBe($deadline ? 0 : 12);
+    Http::assertSentCount($deadline ? 2 : 14);
+})->with([false, true]);

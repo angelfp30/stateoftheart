@@ -359,14 +359,20 @@ final class FileSearchGateway
 
     private function operation(#[\SensitiveParameter] stdClass $data, string $store, ?string $expected = null, bool $uncertain = false): RemoteOperation
     {
-        $done = property_exists($data, 'done') ? $data->done : false;
+        $donePresent = property_exists($data, 'done');
+        $done = $donePresent ? $data->done : false;
         // Types only: never persist arbitrary response keys or values.
         GatewayDiagnostic::record($this->runId, 'operation', ResourceNames::operation($data->name ?? null, $store) && ($expected === null || $expected === $data->name) ? 'operation_shape' : 'operation_name', status: $this->lastHttpStatus, shape: $data, store: $store);
         $this->require(ResourceNames::operation($data->name ?? null, $store) && ($expected === null || $expected === $data->name)
             && is_bool($done), FileSearchFailure::MalformedResponse, $uncertain);
         $error = property_exists($data, 'error');
         $response = property_exists($data, 'response');
-        $this->require((! $done && ! $error && ! $response) || ($done && ($error xor $response)), FileSearchFailure::MalformedResponse, $uncertain);
+        // Observed upload variant: retain identity without claiming completion.
+        // Explicit null/false and ordinary operation routes get no exception.
+        $provisional = ! $donePresent && ! $error && $response
+            && str_starts_with($data->name, $store.'/upload/operations/')
+            && $data->response instanceof stdClass && ($data->response->parent ?? null) === $store;
+        $this->require((! $done && ! $error && ! $response) || ($done && ($error xor $response)) || $provisional, FileSearchFailure::MalformedResponse, $uncertain);
         $document = null;
         $errorCode = null;
         if ($error) {
@@ -380,7 +386,7 @@ final class FileSearchGateway
             $document = $result->documentName;
         }
 
-        return new RemoteOperation($data->name, $done, $document, $errorCode);
+        return new RemoteOperation($data->name, $done, $document, $errorCode, $donePresent);
     }
 
     /** @return array<string, int|string> */

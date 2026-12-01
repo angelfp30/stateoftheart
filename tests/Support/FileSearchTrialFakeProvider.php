@@ -15,7 +15,9 @@ final class FileSearchTrialFakeProvider
 
     private array $documents = [];
 
-    public function __construct(private readonly int $runId)
+    private array $operationPolls = [];
+
+    public function __construct(private readonly int $runId, private readonly bool $provisionalUploads = false)
     {
         $preparation = RunFileSearch::findOrFail($runId);
         $this->present = $preparation->remote_store_name !== null;
@@ -48,8 +50,19 @@ final class FileSearchTrialFakeProvider
             case 'finish_upload':
                 $this->documents[$store.'/documents/doc-'.$id] = true;
 
-                return Http::response(['name' => $store.'/upload/operations/op-'.$id, 'done' => true,
-                    'response' => ['documentName' => $store.'/documents/doc-'.$id]], 200, ['X-Goog-Upload-Status' => 'final']);
+                return Http::response(['name' => $store.'/upload/operations/op-'.$id,
+                    ...($this->provisionalUploads ? [] : ['done' => true]),
+                    'response' => ['parent' => $store, 'documentName' => $store.'/documents/doc-'.$id]], 200, ['X-Goog-Upload-Status' => 'final']);
+            case 'get_operation':
+                $name = $store.'/upload/operations/op-'.$id;
+                if (! $this->provisionalUploads || $resource !== $name
+                    || $request->url() !== 'https://generativelanguage.googleapis.com/v1beta/'.$name) {
+                    throw new RuntimeException('Unexpected fake operation GET.');
+                }
+                $poll = $this->operationPolls[$name] = ($this->operationPolls[$name] ?? 0) + 1;
+
+                return Http::response(['name' => $name, ...($poll >= 3 ? ['done' => true] : []),
+                    ...($poll === 2 ? [] : ['response' => ['parent' => $store, 'documentName' => $store.'/documents/doc-'.$id]])]);
             case 'get_document':
                 return isset($this->documents[$resource]) ? Http::response(['name' => $resource, 'state' => 'STATE_ACTIVE']) : Http::response(['error' => ['status' => 'NOT_FOUND']], 404);
             case 'get_store':

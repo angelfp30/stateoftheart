@@ -309,7 +309,9 @@ trait PreparesFileSearchDocuments
 
                 return null;
             }
-            $kind = $upload ? 'start_upload' : ($document->getAttribute('remote_document_name') === null ? 'get_operation' : 'get_document');
+            $finished = $document->operations()->where('kind', 'finish_upload')->where('state', 'confirmed')
+                ->where('remote_resource_name', $document->getAttribute('remote_operation_name'))->exists();
+            $kind = $upload ? 'start_upload' : ($finished ? 'get_document' : 'get_operation');
             $existing = $document->operations()->whereNull('intent_id')->where('kind', $kind)
                 ->whereDoesntHave('observations')->first();
             if ($upload && $document->operations()->whereNull('intent_id')->whereIn('kind', ['start_upload', 'finish_upload'])->whereHas('observations')->exists()) {
@@ -339,7 +341,9 @@ trait PreparesFileSearchDocuments
             'run_id' => $preparation->run_id, 'run_document_id' => $document->run_document_id,
             'event_key' => (string) Str::uuid(), 'subject_key' => 'document:'.$document->run_document_id,
             'kind' => $kind, 'state' => 'prepared', 'remote_store_name' => $preparation->remote_store_name,
-            'remote_resource_name' => $document->getAttribute('remote_document_name') ?? $document->getAttribute('remote_operation_name'),
+            'remote_resource_name' => $kind === 'get_operation'
+                ? $document->getAttribute('remote_operation_name')
+                : ($document->getAttribute('remote_document_name') ?? $document->getAttribute('remote_operation_name')),
             'request_fingerprint' => hash('sha256', json_encode([$kind, $preparation->run_id, $preparation->remote_store_name,
                 $selected->id, $selected->sha256_snapshot, $selected->size_snapshot, $preparation->run->configuration_snapshot], JSON_THROW_ON_ERROR)),
             'created_at' => $now,
@@ -433,6 +437,13 @@ trait PreparesFileSearchDocuments
                 if ($document->getAttribute('remote_operation_name') !== null && $document->getAttribute('remote_operation_name') !== $result->name) {
                     throw new FileSearchCoordinationException('document_identity_conflict');
                 }
+                if ($result->documentName !== null) {
+                    if ($document->getAttribute('remote_document_name') !== null && $document->getAttribute('remote_document_name') !== $result->documentName) {
+                        throw new FileSearchCoordinationException('document_identity_conflict');
+                    }
+                    // Preserve provisional identity when later pending replies omit it.
+                    $document->forceFill(['remote_document_name' => $result->documentName]);
+                }
                 $document->forceFill(['remote_operation_name' => $result->name, 'status' => 'indexing', 'updated_at' => $now])->save();
                 $preparation->forceFill(['preparation_status' => 'indexing', 'updated_at' => $now])->save();
                 $finish = $intent->kind->value === 'finish_upload' ? $intent : $document->operations()->whereNull('intent_id')->where('kind', 'finish_upload')->firstOrFail();
@@ -440,9 +451,6 @@ trait PreparesFileSearchDocuments
                     $this->documentObserve($intent, 'confirmed', $now, resource: $result->name);
                 }
                 if ($result->done) {
-                    if ($result->documentName !== null) {
-                        $document->forceFill(['remote_document_name' => $result->documentName, 'updated_at' => $now])->save();
-                    }
                     $this->documentObserve($finish, $result->errorCode === null ? 'confirmed' : 'rejected', $now,
                         $result->errorCode === null ? null : 'document_operation_failed', $result->name);
                     if ($result->errorCode !== null) {

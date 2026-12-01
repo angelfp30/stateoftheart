@@ -340,3 +340,10 @@ ficticio y contrato de cancelacion. No se modificaron sus validadores para pasar
 No se prueba una respuesta autentica nueva ni la causa perdida del upload.
 La ejecucion nativa del modo de un job y el cierre efectivo EC2 siguen pendientes.
 No AWS, Gemini, migraciones reales ni CI manual full.
+
+## Extension posterior autorizada: incidente run 2
+
+El 1 de diciembre de 2026 el responsable acredita el cierre efectivo del run 1.
+Su interfaz, recibo y archivo protegido se conservan. La reutilizacion acotada
+para run 2, con descriptor e historial propios y sin reabrir run 1, se documenta
+en [el incidente del run 2](INCIDENTE_RUN_2_COMPATIBILIDAD_GEMINI.md).

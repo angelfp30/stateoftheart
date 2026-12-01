@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Symfony\Component\Process\Process;
 use Tests\Support\AnalysisRunFixtures;
 use Tests\Support\FileSearchSignedFixture;
 use Tests\Support\SupervisedTrialFixtures as F;
@@ -114,9 +115,15 @@ beforeEach(function () {
 });
 
 afterEach(function () {
-    foreach (glob($this->dir.'/*') ?: [] as $file) {
-        unlink($file);
-    } rmdir($this->dir);
+    foreach ([$this->dir.'/run-2', $this->dir] as $dir) {
+        if (! is_dir($dir)) {
+            continue;
+        }
+        foreach (glob($dir.'/*') ?: [] as $file) {
+            unlink($file);
+        }
+        rmdir($dir);
+    }
 });
 
 function closeSyntheticIncident($test): void
@@ -220,5 +227,218 @@ test('one-job document mode retains a fully authorized native daemon and no alte
         app(SystemdWorkerBoundary::class)->reset();
         expect($worker->daemonArguments(1))->not->toHaveKey('--max-jobs');
     });
+    Http::assertNothingSent();
+});
+
+/** Exact run 2 topology, after the accredited run 1's 9 + 24 rows. */
+function secondSyntheticIncident($test): RunFileSearch
+{
+    closeSyntheticIncident($test);
+    $p1 = RunFileSearch::findOrFail(1);
+    $project = $p1->run->project;
+    $exit = Artisan::call('file-search:trial-packet', ['project' => $project->id, '--owner' => $project->user_id,
+        '--document' => AnalysisRunFixtures::ids($project), '--key' => (string) Str::uuid(), '--plan' => $test->dir.'/plan.json',
+        '--out' => $test->dir.'/second-packet.json', '--release-sha' => str_repeat('b', 40), '--fixture' => true]);
+    test()->assertSame(0, $exit, Artisan::output());
+    $packet = Packet::read($test->dir.'/second-packet.json');
+    $run = AnalysisRun::findOrFail(2);
+    $p = app(RequestFileSearchPreparation::class)->handle($project->user, $run);
+    $p->forceFill(['preparation_status' => 'preparing', 'remote_store_name' => 'fileSearchStores/incident-two'])->save();
+    $doc = $p->documents()->orderBy('run_document_id')->firstOrFail();
+    expect($doc->run_document_id)->toBe(8);
+    DB::transaction(function () use ($p, $doc) {
+        $append = function ($kind, $state, $intent = null) use ($p, $doc) {
+            $row = (new FileSearchOperation)->forceFill(['run_id' => 2, 'run_document_id' => $kind === 'create_store' ? null : $doc->run_document_id,
+                'event_key' => (string) Str::uuid(), 'subject_key' => $kind === 'create_store' ? 'store' : 'document:'.$doc->run_document_id,
+                'kind' => $kind, 'state' => $state, 'intent_id' => $intent?->id, 'request_fingerprint' => hash('sha256', 'run-2:'.$kind),
+                'remote_store_name' => $p->remote_store_name, 'error_code' => $state === 'uncertain' ? 'document_outcome_unknown' : null]);
+            $row->save();
+
+            return $row;
+        };
+        $store = $append('create_store', 'prepared');
+        $append('create_store', 'dispatched', $store);
+        $append('create_store', 'confirmed', $store);
+        $start = $append('start_upload', 'prepared');
+        $finish = $append('finish_upload', 'prepared');
+        $append('start_upload', 'dispatched', $start);
+        $append('start_upload', 'confirmed', $start);
+        $append('finish_upload', 'dispatched', $finish);
+        $uncertain = $append('finish_upload', 'uncertain', $finish);
+        expect($finish->id)->toBe(38)->and($uncertain->id)->toBe(42);
+    });
+    $doc->forceFill(['status' => 'uploading'])->save();
+    $doc->forceFill(['status' => 'needs_review', 'error_code' => 'document_session_or_result_lost'])->save();
+    $p->forceFill(['preparation_status' => 'needs_review', 'next_action_at' => null, 'error_code' => 'document_session_or_result_lost'])->save();
+    $p->providerControl->forceFill(['pause_code' => 'store_uncertain', 'paused_until' => null])->save();
+    $dir = $test->dir.'/run-2';
+    mkdir($dir, 0700);
+    $issued = new DateTimeImmutable('-16000 seconds');
+    $packet['created_at'] = $issued->modify('-1 second')->format('Y-m-d\TH:i:s.u\Z');
+    $packet['manifest']['issued_at'] = $issued->format('Y-m-d\TH:i:s.u\Z');
+    $packet['manifest']['expires_at'] = $issued->modify('+15000 seconds')->format('Y-m-d\TH:i:s.u\Z');
+    [$private, $public, $password] = F::keys();
+    $payload = ['purpose' => 'file-search-fictitious-v1', 'manifest' => $packet['manifest']];
+    openssl_sign(Packet::json($payload), $signature, openssl_pkey_get_private($private, $password), OPENSSL_ALGO_SHA256);
+    $approved = Packet::json([...$payload, 'signature' => base64_encode($signature)]);
+    file_put_contents($dir.'/packet.json', Packet::json($packet));
+    file_put_contents($dir.'/approved.json', $approved);
+    file_put_contents($dir.'/authority.pub', $public);
+    $used = [];
+    $journal = '';
+    $roots = [34, 37, 38];
+    for ($i = 0; $i <= 6; $i++) {
+        if ($i % 2 === 1) {
+            $used[$roots[intdiv($i, 2)]] = 'preparation';
+        }
+        $journal .= Packet::json(['authorization' => hash('sha256', $approved), 'sequence' => $i, 'phase' => 'preparation', 'used' => $used, 'last_end' => null])."\n";
+    }
+    file_put_contents($dir.'/state.jsonl', $journal);
+    $r = [...$test->receipt, 'run' => 2, 'store' => $p->remote_store_name, 'document' => $p->remote_store_name.'/documents/incident-two',
+        'display_name' => 'soa-'.$doc->correlation_key, 'authorization_sha256' => hash('sha256', $approved), 'journal_sha256' => hash('sha256', $journal),
+        'operations_sha256' => $test->service->inspect(2)['operations_sha256'], 'steps' => []];
+    foreach ($test->receipt['steps'] as $i => $step) {
+        $body = json_decode(file_get_contents($test->dir.'/evidence-'.$i.'.json'), true);
+        if ($i === 0) {
+            $body['name'] = $r['store'];
+        }
+        if (in_array($i, [1, 2], true)) {
+            $remote = ['name' => $r['document'], 'displayName' => $r['display_name'], 'sizeBytes' => (string) $r['size_bytes'], 'mimeType' => 'application/pdf', 'state' => 'STATE_ACTIVE'];
+            $body = $i === 1 ? ['documents' => [$remote]] : $remote;
+        }
+        $bytes = Packet::json($body);
+        file_put_contents($dir.'/evidence-'.$i.'.json', $bytes);
+        $r['steps'][] = [...$step, 'resource' => in_array($i, [2, 3, 4], true) ? $r['document'] : $r['store'],
+            'evidence_sha256' => hash('sha256', $bytes), 'documents' => $i === 1 ? [$r['document']] : []];
+    }
+    file_put_contents($dir.'/closure.json', Packet::json($r));
+
+    return $p;
+}
+
+function closeSecondSyntheticIncident($test): void
+{
+    $sha = hash_file('sha256', $test->dir.'/run-2/closure.json');
+    $test->service->close($sha, 'CLOSE-RUN-2:'.$sha, 2);
+}
+
+test('second incident reuses verified first closure preserves both histories and accounts all shared capacity', function () {
+    $p = secondSyntheticIncident($this);
+    $rows = FileSearchOperation::orderBy('id')->get()->map->getRawOriginal()->all();
+    $journal = file_get_contents($this->dir.'/run-2/state.jsonl');
+    // Offline helper consumes only synthetic captures; it cannot perform HTTP or open Laravel.
+    $dir = $this->dir.'/run-2';
+    $originalReceipt = json_decode(file_get_contents($dir.'/closure.json'), true);
+    file_put_contents($dir.'/inspect.json', Packet::json($this->service->inspect(2)));
+    foreach ($originalReceipt['steps'] as $i => $step) {
+        file_put_contents($dir.'/http-'.$i.'.json', Packet::json(['status' => $step['status'], 'at' => $step['at']]));
+    }
+    $helper = fn ($mode, ...$args) => new Process([PHP_BINARY, base_path('ops/run-two-incident.php'), $mode, $dir, ...$args]);
+    foreach (['store', 'identify', 'verify-document', 'verify-absence'] as $mode) {
+        $process = $helper($mode);
+        $process->mustRun();
+        expect($process->getOutput())->not->toBeEmpty();
+    }
+    $inventory = file_get_contents($dir.'/evidence-1.json');
+    $bad = json_decode($inventory, true);
+    $bad['documents'][] = $bad['documents'][0];
+    file_put_contents($dir.'/evidence-1.json', Packet::json($bad));
+    expect($helper('identify')->run())->toBe(1);
+    file_put_contents($dir.'/evidence-1.json', $inventory);
+    $pending = json_decode($inventory, true);
+    $pending['documents'][0]['state'] = 'STATE_PENDING';
+    file_put_contents($dir.'/evidence-1.json', Packet::json($pending));
+    expect($helper('identify')->run())->toBe(0); // Permit the complementary diagnostic GET.
+    expect($helper('verify-document')->run())->toBe(1); // Preserve the ACTIVE deletion barrier.
+    file_put_contents($dir.'/evidence-1.json', $inventory);
+    $empty = file_get_contents($dir.'/evidence-5.json');
+    file_put_contents($dir.'/evidence-5.json', Packet::json(['documents' => null]));
+    expect($helper('verify-absence')->run())->toBe(1);
+    file_put_contents($dir.'/evidence-5.json', $empty);
+    // An existing receipt is never overwritten.
+    expect($helper('receipt', 'synthetic_admin')->run())->toBe(1);
+    unlink($dir.'/closure.json');
+    $process = $helper('receipt', 'synthetic_admin');
+    $process->mustRun();
+    expect(trim($process->getOutput()))->toBe(hash_file('sha256', $dir.'/closure.json'))
+        ->and(json_decode(file_get_contents($dir.'/closure.json'), true))->toBe($originalReceipt);
+    $before = $this->service->inspect(2);
+    expect($before['capacity']['counted_roots'])->toBe(14)->and($before['capacity']['ordinary_remaining_after_import'])->toBe(64)
+        ->and($before['remote_operation_name'])->toBeNull();
+    $this->artisan('file-search:close-run-two', ['--inspect' => true])->assertSuccessful();
+    closeSecondSyntheticIncident($this);
+    closeSecondSyntheticIncident($this);
+    $p->refresh(); // Re-read the provider control cleared by the closure transaction.
+    expect($this->service->verified($p->fresh()))->toBeTrue()->and($this->service->verified(RunFileSearch::findOrFail(1)))->toBeTrue()
+        ->and(FileSearchOperation::where('id', '<=', 42)->orderBy('id')->get()->map->getRawOriginal()->all())->toBe($rows)
+        ->and($p->operations()->count())->toBe(33)->and(FileSearchOperation::count())->toBe(66)
+        ->and($p->fresh()->cleanup_status->value)->toBe('not_requested')->and($p->fresh()->cleaned_at)->toBeNull()
+        ->and($p->fresh()->run->status)->toBe(AnalysisRunStatus::Cancelled)
+        ->and(file_get_contents($this->dir.'/run-2/state.jsonl'))->toBe($journal);
+    $inspection = $this->service->inspect(2);
+    expect($inspection['run_status'])->toBe('cancelled')->and($inspection['cleanup_status'])->toBe('not_requested')
+        ->and($inspection['cleaned_at'])->toBeNull()->and($inspection['provider_pause_code'])->toBeNull()
+        ->and($inspection['lease_active'])->toBeFalse()->and($inspection['provider_busy'])->toBeFalse()->and($inspection['queued_jobs'])->toBe(0);
+    $report = $inspection['capacity'];
+    expect($report['counted_roots'])->toBe(22)->and($report['unresolved_roots'])->toBe(2)
+        ->and($report['ordinary_remaining'])->toBe(64)->and($report['shared_remaining_after_import'])->toBe(104);
+    $capacity = new ReflectionMethod(FileSearchAdmission::class, 'capacity');
+    $capacity->invoke(app(FileSearchAdmission::class), $p->providerControl, 3, CarbonImmutable::now(), $p->execution_policy_snapshot, 64);
+    expect(fn () => $capacity->invoke(app(FileSearchAdmission::class), $p->providerControl, 3, CarbonImmutable::now(), $p->execution_policy_snapshot, 65))
+        ->toThrow(FileSearchCoordinationException::class);
+    // Age resolved observations only: neither original uncertain root is refunded.
+    $later = CarbonImmutable::now()->addSeconds(15001);
+    $capacity->invoke(app(FileSearchAdmission::class), $p->providerControl, 3, $later, $p->execution_policy_snapshot, 84);
+    expect(fn () => $capacity->invoke(app(FileSearchAdmission::class), $p->providerControl, 3, $later, $p->execution_policy_snapshot, 85))
+        ->toThrow(FileSearchCoordinationException::class);
+    $project = $p->run->project;
+    $exit = Artisan::call('file-search:trial-packet', ['project' => $project->id, '--owner' => $project->user_id,
+        '--document' => AnalysisRunFixtures::ids($project), '--key' => (string) Str::uuid(), '--plan' => $this->dir.'/plan.json',
+        '--out' => $this->dir.'/third-packet.json', '--release-sha' => str_repeat('c', 40), '--fixture' => true]);
+    test()->assertSame(0, $exit, Artisan::output());
+    $pause = new ReflectionMethod(FileSearchAdmission::class, 'cleanupPauseAllows');
+    expect($pause->invoke(app(FileSearchAdmission::class), $p, $p->providerControl, ['pending_delete_intent_id' => null], 'delete_store', 'fileSearchStores/next'))->toBeTrue();
+    file_put_contents($this->dir.'/run-2/evidence-7.json', '{}');
+    expect($this->service->verified($p->fresh()))->toBeFalse()->and($this->service->verified(RunFileSearch::findOrFail(1)))->toBeTrue()
+        ->and($pause->invoke(app(FileSearchAdmission::class), $p, $p->providerControl, ['pending_delete_intent_id' => null], 'delete_store', 'fileSearchStores/next'))->toBeFalse();
+    Http::assertNothingSent();
+});
+
+test('second incident rejects cross-run receipts altered archive signature history journal and unapproved incidents', function () {
+    $p = secondSyntheticIncident($this);
+    $dir = $this->dir.'/run-2';
+    foreach (['approved.json', 'evidence-7.json', 'state.jsonl'] as $name) {
+        $bytes = file_get_contents($dir.'/'.$name);
+        file_put_contents($dir.'/'.$name, '{}');
+        expect(fn () => closeSecondSyntheticIncident($this))->toThrow(RuntimeException::class);
+        file_put_contents($dir.'/'.$name, $bytes);
+    }
+    $bytes = file_get_contents($dir.'/closure.json');
+    foreach ([1 => ['documents' => null], 5 => ['documents' => null], 2 => ['state' => 'STATE_PENDING']] as $i => $changes) {
+        $original = file_get_contents($dir.'/evidence-'.$i.'.json');
+        $body = Packet::json(array_replace(json_decode($original, true), $changes));
+        file_put_contents($dir.'/evidence-'.$i.'.json', $body);
+        $r = json_decode($bytes, true);
+        $r['steps'][$i]['evidence_sha256'] = hash('sha256', $body);
+        file_put_contents($dir.'/closure.json', Packet::json($r));
+        expect(fn () => closeSecondSyntheticIncident($this))->toThrow(RuntimeException::class);
+        file_put_contents($dir.'/evidence-'.$i.'.json', $original);
+    }
+    file_put_contents($dir.'/closure.json', $bytes);
+    foreach (['run' => 1, 'operations_sha256' => str_repeat('a', 64), 'store' => 'fileSearchStores/foreign'] as $field => $bad) {
+        $r = json_decode($bytes, true);
+        $r[$field] = $bad;
+        file_put_contents($dir.'/closure.json', Packet::json($r));
+        expect(fn () => closeSecondSyntheticIncident($this))->toThrow(RuntimeException::class);
+    }
+    file_put_contents($dir.'/closure.json', $bytes);
+    $archive = file_get_contents($this->dir.'/evidence-7.json');
+    file_put_contents($this->dir.'/evidence-7.json', '{}');
+    expect(fn () => closeSecondSyntheticIncident($this))->toThrow(RuntimeException::class);
+    file_put_contents($this->dir.'/evidence-7.json', $archive);
+    expect(fn () => $this->service->inspect(3))->toThrow(RuntimeException::class);
+    $sha = hash_file('sha256', $dir.'/closure.json');
+    expect(fn () => $this->service->close($sha, 'CLOSE-RUN-1:'.$sha, 2))->toThrow(RuntimeException::class);
+    expect($p->fresh()->preparation_status->value)->toBe('needs_review')->and($p->operations()->count())->toBe(9);
     Http::assertNothingSent();
 });

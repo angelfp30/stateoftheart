@@ -9,5 +9,6 @@ final readonly class RemoteOperation
         public bool $done,
         public ?string $documentName = null,
         public ?int $errorCode = null,
+        public bool $donePresent = true,
     ) {}
 }
