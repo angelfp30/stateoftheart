@@ -71,3 +71,16 @@ Actualizado: 1 de diciembre de 2026. Integracion consolidada autorizada en main.
   despues nuevo permiso offline y supervisor/ACL/drop-ins por corpus nuevo.
 - Firma, transferencia, opt-in individual, armado y consentimiento de limpieza
   siguen administrativos. Sin resultados cientificos autenticos nuevos aqui.
+
+## Correccion de fixture detectada por CI completo
+
+El primer SHA consolidado 886a66c aprobo CI funcional y genero su frontend.
+El full Linux aprobo 69/72 casos; los tres del supervisor fallaron antes de
+iniciarlo: systemd-analyze rechazo por permisos el ejecutable temporal de /run.
+La fixture usa ahora el ejecutable root-owned 0755 de la ruta de produccion,
+ya instalado por CI, y comprueba identidad binaria antes de usar la plantilla
+sin sustituir ExecStart. Conserva directorio temporal0700, todas las aserciones,
+verificacion de unidades, ACL, BindsTo, SIGKILL y ausencia de procesos/cgroups.
+No se modifican codigo productivo, watchdogs ni controles. Nueva publicacion
+requiere full de ambos workflows y frontend del nuevo SHA; el artefacto de
+886a66c no acredita esa revision posterior.

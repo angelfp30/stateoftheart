@@ -272,7 +272,8 @@ saneada de propiedades y journal incluso ante fallo de la prueba.
 
 Tres datasets nativos: transicion normal, SIGKILL del supervisor en documental,
 SIGKILL del supervisor en ciencia. Ejecutan el script supervisor exacto y su
-plantilla (solo cambia la ruta de instalacion temporal), systemd-run real,
+plantilla con el ejecutable instalado en la ruta de produccion y cotejado
+byte a byte contra la fuente revisada, systemd-run real,
 BindsTo real, workers sinteticos con un descendiente, KillMode=control-group,
 SIGKILL y cgroups reales. Verifican que failed documental esperado no detenga
 ciencia durante la siguiente iteracion; los procesos y grupos desaparecen y
@@ -371,3 +372,15 @@ sus transiciones ni productos. Validaciones nuevas y hashes finales constan en
 validation.json e inventory.json privados; review.diff incluye todos los archivos.
 Publicable para revision/CI tras las comprobaciones locales; habilitacion AWS
 pendiente de la prueba Ubuntu, instalacion protegida, ACL y preflight FPM real.
+
+## Correccion de instalacion de fixture tras full consolidado
+
+El full de 886a66c detecto tres rechazos de systemd-analyze sobre el ejecutable
+sintetico en /run, antes del inicio del supervisor. Las otras69 pruebas nativas
+aprobaron; el CI funcional completo tambien. Se conserva esta evidencia fallida.
+La fixture utiliza ahora /usr/local/libexec/stateoftheart-web-analysis, instalado
+root:root0755 por el workflow y comparado byte a byte con la copia revisada.
+La plantilla conserva ExecStart exacto de produccion; /run solo aloja datos
+privados0700 y unidades temporales. No se relajan permisos ni aserciones y no
+se cambia el supervisor productivo. Se requiere repetir full sobre el nuevo SHA;
+una ejecucion focalizada web-supervisor sirve solo como diagnostico temprano.

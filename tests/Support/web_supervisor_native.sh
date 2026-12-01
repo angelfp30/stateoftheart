@@ -94,9 +94,13 @@ UMask=0007
 UNIT
   UNITS+=("$unit")
 done
-# Only installation path differs from the production template. Exact supervisor source.
+# Use the exact production executable already installed and verified by CI.
+# Keep temporary fixture data private; do not execute scripts from /run.
+[[ ! -L /usr/local/libexec/stateoftheart-web-analysis ]]
+[[ "$(stat -c %u:%g:%a /usr/local/libexec/stateoftheart-web-analysis)" == 0:0:755 ]]
+cmp "$FIXTURE/supervisor.sh" /usr/local/libexec/stateoftheart-web-analysis
 [[ ! -e /run/systemd/system/$SUP && ! -L /run/systemd/system/$SUP && ! -e /etc/systemd/system/$SUP && ! -L /etc/systemd/system/$SUP ]]
-sed "s|/usr/local/libexec/stateoftheart-web-analysis|$FIXTURE/supervisor.sh|" "$FIXTURE/supervisor.service" > "/run/systemd/system/$SUP"
+install -o root -g root -m 0644 "$FIXTURE/supervisor.service" "/run/systemd/system/$SUP"
 printf '\nIPAddressDeny=any\n' >> "/run/systemd/system/$SUP"
 UNITS+=("$SUP")
 systemd-analyze verify "/run/systemd/system/$SUP" "/run/systemd/system/$DOC" "/run/systemd/system/$SCI"
